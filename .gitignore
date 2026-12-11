@@ -2,7 +2,10 @@ node_modules/
 dist/
 dist-*/
 out/
+coverage/
 .forge/
 .env
+.env.*
 *.log
 .DS_Store
+docs/evidence/atlassian-docs/

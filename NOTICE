@@ -5,10 +5,9 @@ Copyright 2026 Decision Intelligence Contributors
 Third-Party Notices
 ================================================================================
 
-This product consumes `@adrkit/core` as an npm dependency (and was verified
-against `@adrkit/core` and `@adrkit/evaluator` during Phase 0 spikes). The
-following notice from the adrkit project is preserved in accordance with
-Section 4(d) of the Apache License, Version 2.0:
+This product consumes `@adrkit/core@0.20.1` and `@adrkit/evaluator@0.20.1`
+as pinned npm dependencies. The following notice from the adrkit project is
+preserved in accordance with Section 4(d) of the Apache License, Version 2.0:
 
 --------------------------------------------------------------------------------
 adrkit
