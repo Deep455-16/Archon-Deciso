@@ -1,0 +1,353 @@
+SOURCE: https://developer.atlassian.com/platform/forge/changelog/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Forge changelog 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Last updated Dec 10, 2026 
+Changelog 
+This changelog is the source of truth for all changes to the Forge platform that
+affect people developing Forge apps. 
+See what's next for Forge on our platform roadmap 
+ . 
+Some functionality in Forge remains in Early Access Program (EAP) while we're still making changes that
+may break your apps. Learn more about the current functionality in EAP . 
+ Filter types 
+10 December 2026 
+ Announcement   Forge Object Store is now GA 
+Forge Object Store is now generally available, including its frontend APIs and UI Kit components. 
+As part of this release, you can now monitor an app’s Object store API usage on developer console. 
+To get started, see Object Store overview . 
+ Announcement   Jira unbounded fields will now be restricted to 25 MB data 
+ What's changing 
+Jira Cloud is introducing a 25 MB size limit for work item fields that were previously unbounded. This change is part of a broader effort to ensure platform reliability and prevent system degradation caused by extreme data anomalies. 
+The 25 MB limit applies to: 
+ Plain text and URL custom fields : Note that this does not apply to rich text fields. 
+ Other unbounded string values : Such as sprint name, state, goal, and fields related to SLAs and Approvals. 
+ Note : Fields that already have established limits are not affected. This includes the 1 MB cap on individual rich-text entries (such as descriptions, comments, worklogs, and rich-text custom fields). 
+Additionally, a total work item size limit of 500 MB (excluding file attachments) will be enforced starting November 2026 . 
+ What you need to do 
+While most users and apps will not be affected by this change, we recommend the following actions for developers and automation owners: 
+ Review automation and scripts : Ensure that any automated processes or scripts that write data to Jira fields do not exceed the 25 MB per-field limit. 
+ Monitor API responses : Be prepared to handle 
+413 Payload Too Large errors in your REST API integrations if a write operation exceeds these limits. 
+ Optimize data storage : Avoid using single work item fields as perpetual data dumps for large logs or unstructured data. 
+For more information, refer to the official documentation on work item field limits in Jira Cloud .
+Research Sources & Analysis 
+ Tools used: WebSearchTool, IssueSearchTool 
+ Keywords used to search : 
+Jira Cloud work item field size limits 25 MB unbounded fields , 
+CHANGE-3691 
+ Relevant docs found (RFCs, specs, guidelines): 
+ Work item field limits in Jira Cloud | Atlassian Support 
+ Jira Cloud - Total Work item size limit (500 MB) | Atlassian Community 
+ Searched but missing: None. 
+ Key connections & gaps: The changelog entry correctly identifies the 25 MB limit for previously unbounded fields. Research confirmed this is part of a phased rollout of limits, including a 500 MB total work item limit coming in November 2026. The suggested description adds this context and specific field examples found in the documentation to provide better clarity for developers. 
+9 December 2026 
+ Added   Push notifications for Rovo Agent Connector 
+ What’s changing 
+The 
+rovo:agentConnector module now supports Agent-to-Agent (A2A) push notifications for asynchronous agent tasks (optional).
+Instead of maintaining long-lived HTTP/SSE connections or relying on frequent polling, push-capable agents can acknowledge incoming 
+SendMessage requests immediately, perform background computation (up to 1 hour), and notify us via an asynchronous webhook callback. We then fetch the final result for terminal or blocking states via 
+GetTask . 
+Push notification callbacks support app system tokens and app user tokens. Configure either token type, or both, in your app manifest. When both tokens are available, your agent chooses which one to use for the callback. 
+Existing sync and streaming agents are unaffected. 
+For full schema specifications and payload examples, see the Rovo Agent Connector and Integrate remote agents with Jira guide. 
+8 December 2026 
+ Fixed   Forge CLI 16.1.0 starts up to 60% faster 
+Forge CLI starts up to 60% faster 
+ What's changing 
+From version 16.1.0 of the Forge CLI (
+@forge/cli ), commands start up to 60% faster. On average, this saves between 0.4 and 0.6 seconds for every command you run. 
+The following table shows the median performance improvements measured on macOS with Node.js 22 and 24:
+Command 
+16.0.0 
+16.1.0 
+Change 
+forge --version 
+913 ms 
+352 ms 
+ −61% 
+forge --help 
+961 ms 
+382 ms 
+ −60% 
+forge whoami 
+1,058 ms 
+507 ms 
+ −52% 
+forge settings list 
+976 ms 
+436 ms 
+ −55% 
+forge lint 
+5,867 ms 
+5,258 ms 
+ −10% 
+ What you need to do 
+To benefit from these performance improvements, update to the latest version of the Forge CLI by running: 
+ 1
+npm install -g @forge/cli@latest 
+There are no functional changes to commands, options, or output. You do not need to modify your apps or existing scripts. For more information on managing the CLI, see the Forge CLI reference . 
+7 December 2026 
+ Announcement   Module-level observability for Forge apps is now available in Developer Console 
+ What's changing 
+You can now monitor and debug individual Forge modules in the developer console, even when multiple modules share the same function. 
+ Group invocation metrics by module key: Select Module key in each chart’s Group by menu in Invocation Metrics to view invocation counts, success rates, response times, and errors by module. Go to the Invocation Latency chart and click on “View details” to browse module-level metrics for all modules. 
+ Find logs using module keys: Enter a module key in the existing logs search box to find matching log entries. 
+You can also share your feedback by selecting the Give feedback button in the Get help section of the developer console. 
+ Announcement   In-product Connect EOS customer messaging is rolling out to production now 
+As per our previous announcement , in-product migration messaging for Connect EOS is rolling out now to production instances . The rollout is in stages and will continue throughout December 2026. 
+ Which apps are affected? 
+Apps that have declared a migration intent of 
+no in the 
+connectToForgeMigration module. 
+Apps that have declared a migration intent of 
+undecided in the 
+connectToForgeMigration module. 
+Apps that have not declared the 
+connectToForgeMigration module. This includes apps with a Connect descriptor. 
+ What you need to do 
+ Add the migration module. If you haven’t already, add the Connect to Forge migration module to your Forge manifest for each major version of your app. 
+ Declare your migration intent. Set your intent to accurately reflect your plans: 
+yes : Messaging will not appear in-product before Jan 31, 2027 , but will remain visible on the Connected Apps page. 
+no or 
+undecided : Messaging will appear both in-product and on the Connected Apps page. 
+ Provide a migration URL. Customer-facing notices will direct customers to your app-specific guidance in place of the default Atlassian guidance. 
+Please refer to our documentation on what users see in your app . 
+ Announcement   Forge runtime now supports Node.js 26 
+Forge functions can now run on Node.js 26 in the native Node.js runtime . 
+To opt in, use Forge CLI 16.1.0 or later, set 
+app.runtime.name to 
+nodejs26.x in your manifest , and deploy your app. 
+ Added   Create Developer Spaces directly from the Forge CLI 
+Starting with Forge CLI 16.1.0, you can use the 
+forge developer-spaces create command to support non-interactive workflows, such as AI coding agents, scripts and CI/CD pipelines. 
+What's changing 
+You can now create developer spaces directly from the terminal without going through the interactive 
+forge create flow. This allows you to provision a space ID programmatically and pass it to the 
+forge create --developer-space-id <id> command. 
+Note that creating a developer space via the CLI automatically assigns you as the admin and billing admin . You are responsible for managing access to the space and any usage charges incurred. 
+What you need to do 
+Update to the latest version of the Forge CLI: 
+ 1
+npm install -g @forge/cli@latest 
+To create a developer space and generate an ID: 
+ 1
+forge developer-spaces create --name "My Space" 
+Then, use that ID to create your app non-interactively: 
+ 1
+forge create --developer-space-id <id> 
+ Added   New fields added to Bitbucket Forge pull request comment events 
+ What's changing 
+Bitbucket pull request (PR) comment created and deleted events for Forge apps now include additional fields in their payloads. These fields provide more context about the comment's timing and structure. 
+Both the 
+avi:bitbucket:created:pullrequest-comment and 
+avi:bitbucket:deleted:pullrequest-comment events now include: 
+createdOn : The timestamp when the comment was created. 
+updatedOn : The timestamp when the comment was last updated. 
+parent : Included only if the comment is a reply to another comment. 
+Additionally, the 
+avi:bitbucket:created:pullrequest-comment event now includes an 
+html field, which contains the rendered HTML content of the comment. 
+This is a backward-compatible change. No existing fields have been removed or renamed. 
+ What you need to do 
+For most apps, no action is required. If your app already listens to these events, the new fields will automatically be available in the event payload. 
+However, if you use strict schema validation for event payloads, you must update your validator to allow these new properties. You can review the updated payload structures in the Bitbucket events reference . 
+ Added   Custom metrics support for Forge Containers is now available 
+You can now send custom metrics from your Forge Container Services environment. A new REST API endpoint lets your container-based apps record their own metrics, such as processed requests, completed jobs or feature usage. This matches the custom metrics you can already send from Forge functions with 
+@forge/metrics and from the frontend with 
+@forge/bridge . 
+ What's changing 
+We've added the following HTTP endpoint to the Forge Container Services REST API: 
+ POST 
+/forge/metrics/custom/v1 : Send a custom counter metric event from your app container. 
+Each request includes the metric type, the metric name and the amount to add to the counter. Only counter metrics are supported for now. 
+Your containerised apps can now track the events and KPIs that matter to their business logic. You'll see these metrics in the developer console, and you can export them with the App metrics API. 
+ What you need to do 
+To start sending custom metrics from your container-based app: 
+Register the metric in the developer console under Troubleshoot > Custom Metrics . 
+Call the endpoint from your container. Use a metric name that exactly matches the one you registered. 
+For request and response details, see the The Forge REST API . For more on registering and viewing metrics, see Monitor custom metrics . 
+ Added   Forge Feature Flags support on Forge Containers is now available 
+You can now use Forge Feature Flags in your Forge Container Services environment. New REST API endpoints let your container-based apps load and check the same feature flags you already use in Forge functions with 
+@forge/feature-flags and in the frontend with 
+@forge/bridge . 
+ What's changing 
+We've added the following HTTP endpoints to the Forge Container Services REST API: 
+ POST 
+/forge/feature-flags/initialise/v1 : Loads your app's feature flag configuration into the container. 
+ POST 
+/forge/feature-flags/evaluate/v1 : Checks one or more feature flags for a request context. Each request can check up to 10 flags. 
+This means your containerised apps can now roll out features gradually and target specific users or sites. You manage it all from one place, the same way as in the rest of your Forge app. 
+ What you need to do 
+To start using feature flags in your container-based app: 
+Create and configure your feature flags in the developer console. 
+Call 
+/forge/feature-flags/initialise/v1 from your container before you check any flags. 
+Call 
+/forge/feature-flags/evaluate/v1 with the flag IDs and user details you want to check. 
+For request and response details, see the The Forge REST API . To learn more about feature flags in Forge, see the Feature flags overview . 
+ Added   New expiry status and history filtering for forge deploy list 
+ What's changing 
+We have updated the 
+forge deploy list command to help you manage your app's deployment lifecycle. Following the announcement of deployment time-to-live (TTL) , the command now includes: 
+ An Expiry column : This shows whether a deployment is Active (including its specific expiry date) or Expired . 
+ A new 
+--since option : You can now view deployment history older than the default 30-day window by specifying a date (for example, 
+forge deploy list --since=2026-08-01 ). 
+These updates make it easier to identify which non-production environments are at risk of being cleaned up. Deploying your app to an environment resets its TTL clock. 
+ What you need to do 
+To use these new features, update to the latest version of the Forge CLI: 
+Run 
+npm install -g @forge/cli@latest 
+Use 
+forge deploy list to check the status of your deployments. 
+For more information on how TTL affects your environments, see the deployment time-to-live documentation . 
+More details 
+Example: 
+Deployment showing expired TTL: 
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+ 10
+ 11
+ 12
+> forge deploy list --since=2026-08-01
+Showing deployments of your app since 2026-08-01:
+┌──────────────────────────┬──────────────┬──────────────────┬───────────────┬─────────┬───────────┬─────────┐
+│ Date and Time │ Contributor │ Environment name │ Major version │ Status │ Build Tag │ Expiry │
+├──────────────────────────┼──────────────┼──────────────────┼───────────────┼─────────┼───────────┼─────────┤
+│ 2026-09-01T00:07:18.738Z │ John Doe │ default │ 7 │ Success │ N/A │ Expired │
+├──────────────────────────┼──────────────┼──────────────────┼───────────────┼─────────┼───────────┼─────────┤
+│ 2026-08-24T06:03:42.764Z │ John Doe │ default │ 7 │ Success │ N/A │ N/A │
+├──────────────────────────┼──────────────┼──────────────────┼───────────────┼─────────┼───────────┼─────────┤
+│ 2026-08-12T04:57:49.001Z │ John Doe │ default │ 6 │ Success │ N/A │ N/A │
+└──────────────────────────┴──────────────┴──────────────────┴───────────────┴─────────┴───────────┴─────────┘ 
+And after a re-deployment, the TTL resets: 
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+ 10
+ 11
+ 12
+> forge deploy list --since=2026-08-01
+Showing deployments of your app since 2026-08-01:
+┌──────────────────────────┬──────────────┬──────────────────┬───────────────┬─────────┬───────────┬─────────────────────────────┐
+│ Date and Time │ Contributor │ Environment name │ Major version │ Status │ Build Tag │ Expiry │
+├──────────────────────────┼──────────────┼──────────────────┼───────────────┼─────────┼───────────┼─────────────────────────────┤
+│ 2026-12-04T04:37:45.728Z │ John Doe │ default │ 7 │ Success │ N/A │ Active (expires 2027-03-04) │
+├──────────────────────────┼──────────────┼──────────────────┼───────────────┼─────────┼───────────┼─────────────────────────────┤
+│ 2026-12-04T04:36:47.170Z │ John Doe │ default │ 7 │ FAILED │ N/A │ N/A │
+├──────────────────────────┼──────────────┼──────────────────┼───────────────┼─────────┼───────────┼─────────────────────────────┤
+│ 2026-09-01T00:07:18.738Z │ John Doe │ default │ 7 │ Success │ N/A │ N/A │
+└──────────────────────────┴──────────────┴──────────────────┴───────────────┴─────────┴───────────┴─────────────────────────────┘ 
+4 December 2026 
+ Added   UI Kit UserPicker now supports programmatic clearing 
+ What’s changing 
+Forge UI Kit’s 
+UserPicker component now supports programmatically clearing selected users through its 
+value prop. This enables apps to reset user selections after form submission or through a custom reset action. 
+ What you need to do 
+To clear selected users, set the 
+value prop to: 
+null for a single-user picker. 
+An empty array (
+[] ) for a multi-user picker with 
+isMulti enabled. 
+For repeated resets, restore 
+value to 
+undefined in the picker’s 
+onChange handler before issuing another clear request. 
+For more information, see the UserPicker documentation . 
+2 December 2026 
+ Removed   Anonymous users are no longer supported in the Forge Feature Flags Client SDK 
+As announced in our https://developer.atlassian.com/platform/forge/changelog/#CHANGE-3416 on September 2, 2026 , the Forge Feature Flags Client SDK (
+FeatureFlags in 
+@forge/bridge ) no longer supports anonymous (unauthenticated) users. This took effect on December 1, 2026 . 
+Flags Client SDK (
+FeatureFlags in 
+@forge/bridge ) only works when an authenticated user is using your Forge app. Feature flags won't be evaluated for anonymous (not logged-in) users. 
+You don't need to change how you call 
+FeatureFlags.initialize() . 
+If your app allows anonymous access and uses the Client SDK, check that the default values give anonymous users the right experience. If you need flag-based behaviour for anonymous users, use the Feature flags server-side SDK . 
+If your app only serves logged-in users, you don't need to do anything. 
+ Announcement   Support inline editing for Forge custom fields in Jira List View 
+You can now enable inline editing for Forge custom fields (
+jira:customField and 
+jira:customFieldType ) directly within the Jira List View (Issue Navigator). Previously, these fields were read-only in the List View, requiring you to open the issue to make changes. 
+This update supports both UI Kit and Custom UI rendering for the edit experience. When a field is edited in the List View, the 
+renderContext and 
+experience properties in the extension context will be set to 
+list-view . 
+ What you need to do 
+To enable inline editing for your custom fields in the List View, update your 
+manifest.yml file: 
+Add 
+list-view to the 
+edit.experience list for your custom field module. 
+(Optional) Update your edit component to handle the 
+list-view context if you want to provide a specific UI for the table-based experience. 
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+modules:
+ jira:customField:
+ - key: my-custom-field
+ edit:
+ resource: my-edit-resource
+ render: native # For UI Kit
+ experience:
+ - issue-view
+ - list-view # Add this to enable List View editing 
+For more details on implementation and context detection, see the Jira custom field documentation 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 

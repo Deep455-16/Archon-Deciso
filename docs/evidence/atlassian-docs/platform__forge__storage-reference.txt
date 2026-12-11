@@ -1,0 +1,73 @@
+SOURCE: https://developer.atlassian.com/platform/forge/storage-reference/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Storage 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Storage overview 
+ Key-Value Store 
+ Custom Entity Store 
+ SQL 
+ Object Store 
+ Last updated Dec 9, 2026 
+Storage overview 
+Forge provides hosted storage capabilities that let you persistently store data in your app installation. Each installation of your app is subject to the quotas and limits of Forge's hosted storage capabilities. See Storage quotas and Storage limits for more details. 
+Hosted storage capabilities 
+Use this for long-term storage until you need to delete or overwrite the data. Forge provides the following persistent storage capabilities: 
+Key-Value Store 
+Store user preferences and app configuration with simple and persistent storage. 
+ Go to reference → 
+Custom Entity Store 
+Save and query structured data using custom entities for flexible and persistent storage. 
+ Go to reference → 
+SQL 
+Manage complex data models and relationships with a fully managed relational datastore. 
+ Go to reference → 
+Object Store 
+Store unstructured or binary data (like files and media) with scalable and persistent storage. 
+ Go to reference → 
+These capabilities will: 
+ Encrypt 
+ and store data on disk, optimising them for durability and persistence at the expense of performance. 
+Automatically scope data per installation to ensure tenant safety. 
+Keep data in the location of the host Atlassian app, so your app inherits data residency without extra configuration. 
+If your app currently uses the legacy 
+storage module from 
+@forge/api , see Migrating to 
+@forge/kvs from legacy storage . 
+Data recovery for apps with hosted storage 
+This process currently supports recovery only of retained Forge-hosted storage data from an app uninstalled from the site. Data is retained for 28 days after the original installation is uninstalled, and a recovery request must be submitted within 21 days of that uninstallation. Uninstalling a replacement installation does not restart these deadlines. These periods apply to Forge-hosted storage; they do not guarantee that every installation can be recovered. 
+Reinstalling an app creates a distinct installation and does not automatically restore data from the previous installation. To request recovery, follow Recover an app installation . See Data lifecycle for Forge-hosted storage for related details. 
+Recovery requires the app to be uninstalled from the site. Data created in a replacement installation is not carried over or merged into the recovered installation; before uninstalling a replacement, see Recover an app installation for the informed-consent and data-preservation steps. If the app has been reinstalled, the replacement installation must also be uninstalled before requesting recovery. Do not reinstall the app while the recovery request is being processed. 
+Forge storage capabilities have generous free monthly allowances, but reads, writes, and stored data are billable above those thresholds. For recommendations on reducing storage costs (such as caching, batching, and querying instead of iterating) see Storage optimisations . 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 

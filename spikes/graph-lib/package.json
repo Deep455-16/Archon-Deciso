@@ -1,0 +1,1 @@
+{"name":"di-spike-graph","private":true,"type":"module","version":"0.0.0","dependencies":{"@xyflow/react":"^13.1.0","cytoscape":"^3.35.1","react":"^19.3.1","react-dom":"^19.3.1"},"devDependencies":{"@vitejs/plugin-react":"^6.3.1","vite":"^8.4.2"}}

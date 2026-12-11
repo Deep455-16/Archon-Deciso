@@ -1,0 +1,73 @@
+SOURCE: https://developer.atlassian.com/platform/forge/manifest-reference/modules/index-jsw/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Jira Software modules 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Overview 
+ Forge modules 
+ Automation modules 
+ Bitbucket modules 
+ Compass modules 
+ Confluence modules 
+ Dashboard modules 
+ Global modules 
+ Jira modules 
+ Jira Service Management modules 
+ Customer Service Management modules 
+ Jira Software modules 
+ Development Information Provider 
+ Feature Flag Information Provider 
+ Deployment Information Provider 
+ Build Information Provider 
+ Remote Link Information Provider 
+ Security Information Provider 
+ Rovo modules 
+ Teamwork Graph modules 
+ Connect module equivalents 
+ Last updated Jun 25, 2026 
+Jira Software modules 
+You can only use these modules with Jira: 
+Jira Software Development Information Provider 
+Send development information to Jira. 
+Jira Software Feature Flag Information Provider 
+Send feature flag information to Jira. 
+Jira Software Deployment Information Provider 
+Send deployment information to Jira. 
+Jira Software Build Information Provider 
+Send build information to Jira. 
+Jira Software Remote Link Information Provider 
+Send remote link information to Jira. 
+Jira Software Security Information Provider 
+Send security information to Jira. 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 

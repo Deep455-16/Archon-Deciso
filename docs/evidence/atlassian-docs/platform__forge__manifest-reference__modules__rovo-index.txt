@@ -1,0 +1,101 @@
+SOURCE: https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-index/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Rovo modules 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Overview 
+ Forge modules 
+ Automation modules 
+ Bitbucket modules 
+ Compass modules 
+ Confluence modules 
+ Dashboard modules 
+ Global modules 
+ Jira modules 
+ Jira Service Management modules 
+ Customer Service Management modules 
+ Jira Software modules 
+ Rovo modules 
+ Rovo Agent 
+ Rovo Skill (Preview) 
+ Rovo Agent Connector 
+ Rovo MCP (Preview) 
+ Action 
+ Teamwork Graph modules 
+ Connect module equivalents 
+ Last updated Oct 29, 2026 
+Rovo modules 
+When you use Rovo APIs, you must comply with the Atlassian Acceptable Use Policy 
+ , including the section titled “Artificial intelligence offerings and features.” For the protection of our customers, Atlassian performs safety screening on Agents at our sole discretion. If we identify any issues with your Agent, we may take protective actions, such as preventing the Agent from being deployed or suspending your use of Rovo APIs. Where possible we will notify you of the nature of the issue, and you must use reasonable commercial efforts to correct the issue before deploying your Agent again. 
+Forge provides modules that enhance your apps with Rovo capabilities. You can define Agents, package reusable skills and tools, expose actions through MCP, and integrate remote agents. 
+The 
+rovo:agent module adds a configurable Rovo Agent that follows your prompt and uses the actions and skills you provide. 
+The 
+rovo:skill module packages reusable instructions, supporting files, and optional action dependencies for Agents. 
+The 
+action module enables an Agent to perform specific tasks, such as calling an API or executing predefined code. 
+The 
+rovo:mcp module exposes actions as tools that can be added to custom agents in Rovo Studio. 
+The 
+rovo:agentConnector module allows you to integrate remote AI agents hosted on external infrastructure into Jira, enabling them to be assigned work items, @mentioned, and chatted with. 
+Rovo Agent 
+Configure AI teammates that integrate into human workflows 
+ See rovo:agent module 
+Rovo Skill (Preview) 
+Package reusable instructions and action dependencies for Rovo Agents. 
+ See rovo:skill module 
+Action 
+Enable an agent to perform specific tasks, such as calling an API or executing predefined code. 
+ See action module 
+Rovo MCP (Preview) 
+Expose Forge actions as tools for custom agents in Rovo Studio. 
+ See rovo:mcp module 
+Rovo Agent Connector 
+Enable agent to agent communication. 
+ See rovo:agentConnector module 
+Related resources 
+Explore these tutorials and examples to enhance your understanding of Rovo Agent, skill, and action modules. 
+Rovo Agent and action tutorials 
+Explore these step-by-step tutorials to see how Rovo modules work in action. 
+ Explore tutorials 
+Rovo Agent and action examples 
+Explore our collection of example apps, where you can find links to their repositories and clone or fork them to learn how to use them. 
+ Explore example apps 
+Rovo Skill (Preview) example app 
+Explore an example app that uses the Preview rovo:skill module with action dependencies and bundled reference files. 
+ Explore example app 
+Extend Atlassian apps with a Forge Rovo Agent 
+Deepen your understanding by learning how to build powerful Rovo Agents specifically tailored to your team's needs. With Forge for Rovo, you can create Agents that are precisely tuned to your unique workflows and data, enhancing your team's productivity. 
+ Explore the conceptual framework of Forge Rovo Agents 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 

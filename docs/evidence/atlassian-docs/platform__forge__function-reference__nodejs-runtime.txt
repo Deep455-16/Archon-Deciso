@@ -1,0 +1,241 @@
+SOURCE: https://developer.atlassian.com/platform/forge/function-reference/nodejs-runtime/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Native Node.js runtime 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Functions overview 
+ Arguments 
+ Runtimes 
+ Node.js 
+ Legacy runtime (deprecated) 
+ Forge resolver 
+ Scheduled triggers 
+ Web triggers 
+ Async events 
+ Workflows 
+ Realtime events 
+ Dynamic Modules 
+ Customer-managed egress and remotes 
+ License API 
+ Installation Details API 
+ Atlassian app REST APIs 
+ Fetch APIs 
+ Invoke Remote API 
+ App context API 
+ Privacy API 
+ Authorize API 
+ i18n API 
+ LLMs API 
+ Last updated Dec 4, 2026 
+Node.js 
+The Forge app runtime includes a set of APIs that provide additional functionality to the Forge platform. You
+can use these APIs to interact with REST endpoints and to store data. 
+Forge functions support Node.js 22, 24, and 26. See Node.js 
+ for details on these and earlier versions. We intend to support newer LTS versions as they become available. 
+You can import any built-in, local, or third-party Node modules into your app. This provides compatibility with all Node libraries and NPM packages, allowing you to leverage the entire JavaScript developer ecosystem. 
+Node.js 20 reached end-of-life on April 30, 2026. We recommend upgrading to 
+nodejs26.x . See the manifest reference for all supported runtime values. 
+For details about migrating from the legacy sandbox runtime, see
+ Upgrading from legacy runtime . 
+Basic usage 
+Update to latest dependencies 
+The new native Node.js runtime requires the latest version of all Forge packages. Install updates for the packages your app uses, from the command line. For example: 
+1
+2
+3 
+npm install -g @forge/cli@latest
+npm install @forge/api@latest
+Repeat the 
+npm install command for any other Forge packages your app uses. 
+Declare runtime version 
+To run your Forge functions on the latest available Node version, set 
+app.runtime.name to 
+nodejs26.x in 
+manifest.yml . 
+1
+2
+3
+4 
+app:
+ runtime:
+ name: nodejs26.x
+Adding the 
+runtime.name property to the manifest file will not trigger a major upgrade. As such, deploying this change alone to production will automatically install it on all sites. 
+Concepts 
+Invocation 
+The Forge runtime allows your app to run directly on a secure VM environment. Your app will be provided with
+512MB of memory per invocation. For a complete list of resource limits provided per app invocation, refer to
+ Platform quotas and limits . 
+Invocation context 
+At invocation time, Forge calls a context function. Each module receives different request parameters based on
+the module type. 
+You can also explicitly request a Forge function’s context details (for example, the
+ environments and versions an app is executing in). See
+ getAppContext for more information. 
+Developer responsibilities 
+Within the Forge runtime, it is your responsibility to ensure customer data does not persist across app
+invocations. Our shared responsibility model lays out these responsibilities. 
+To comply with these responsibilities, review your app code to ensure that: 
+Your app must not persist customer data or sensitive content in global state, in memory or on disk, between
+subsequent invocations. 
+Your app must not copy customer data or sensitive content from one installation to another, unless it has
+been explicitly permitted by the customer. 
+Your app must not persist tenant-related data in global variables. This includes registering callbacks to be executed
+later if they are stored in a global queue. 
+In your app code, ensure callbacks only uses variables from the current invocation,
+and doesn't refer to global variables that might be modified by the next invocation 
+Runtime context 
+When calling Atlassian APIs like 
+kvs , 
+requestJira , 
+requestConfluence , the Forge runtime
+automatically provides the context of the current request. This ensures that operations are executed
+against the correct tenant. 
+Trouble shooting "Forge runtime not found" error 
+If you encounter an error with message 
+Forge runtime metadata not found. Visit https://go.atlassian.com/nodejs-runtime for more information ,
+that's because the runtime context is lost in a rare situation. You can resolve the issue by following the below steps: 
+Confirm that tenant isolation has not been compromised.
+See Developer responsibilities . 
+Navigate to the place where throws the error, use 
+bindInvocationContext API to wrap the call. 
+Code example: 
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18 
+import { bindInvocationContext } from '@forge/api'
+import { kvs } from '@forge/kvs'
+import { SomeClient } from 'some-library';
+const handler = async () => {
+ const client = new SomeClient();
+ // If calling within a particular event listener produces "Error: Forge runtime not found...." errors, for example:
+ // client.on('data', async () => {
+ // await kvs.set('foo', 'bar');
+ // });
+ // Verify tenant isolation is preserved and wrap the callback in bindInvocationContext
+ client.on('data', bindInvocationContext(async () => {
+ await kvs.set('foo', 'bar');
+ }));
+}
+Delayed code execution 
+The latest Forge runtime might keep executing the code after the function returns. For example: 
+1
+2
+3
+4
+5
+6 
+resolver.define("example", () => {
+ setTimeout(() => {
+ fetch("...");
+ }, 5000);
+});
+In this example, timers and other asynchronous code may continue executing even after the Forge function returns a response. 
+Unawaited promises don't necessarily run to completion during the invocation that created them. The runtime can suspend them when the handler returns, and resume them only when the environment is reused for a later invocation, immediately before that invocation's handler runs. This means: 
+Execution timing is non-deterministic. The unawaited work might run seconds or minutes later, or never, depending on when (or whether) the environment is reused. 
+Logs from this resumed code can be lost or misattributed , because the logging context is tied to an invocation lifecycle that has already ended or already moved on to the next one. Don't rely on 
+console.log output from unawaited code for debugging. 
+Any data the resumed code reads or writes can belong to a different tenant's invocation than the one that scheduled it, risking tenant data isolation. See Developer responsibilities . 
+Always 
+await asynchronous operations before your handler returns. For work that must continue after the response is sent, use the Async Events API instead of unawaited promises or timers. 
+Default Content-Type header 
+When making API calls through 
+requestJira , 
+requestConfluence and 
+requestBitbucket , outbound HTTP
+requests will assume a 
+Content-type: application/json if a content type isn’t specified. However, this
+default will not be applied to requests to external domains using the 
+fetch function or other HTTP clients. 
+HTTPS only 
+All external connections must be done through HTTPS 
+ ; plain HTTP or TCP
+connections are not allowed. In addition, these connections will be implemented over a custom proxy which will
+only allow the following 
+https.request options (or equivalents from third-party packages): 
+auth 
+headers 
+host 
+method 
+port 
+Only 80, 8080, 443, 8443, 8444, 7990, 8089, 8090, 8085 and 8060. 
+path 
+Sending a request with a 
+body still works, as long as you specify the correct 
+Content-Type: header (for example, 
+Content-Type: application/json for a JSON 
+body ). 
+Console and https customizations 
+While the current runtime uses a full Node.js environment, some 
+https and 
+console methods are replaced with
+custom implementations. These customizations ensure external connections and logs connect to the Forge
+platform. 
+IP address range changes for outgoing connections 
+Outgoing connections for Forge apps currently originate from a VPC configured in the Atlassian cloud environment where the Forge functions are executed. For apps deployed in the Forge runtime, outgoing connections will originate from Atlassian’s cloud infrastructure (specifically, the IP addresses
+ listed here 
+ ). 
+Redirects to external domains 
+All requests to Atlassian app APIs that return redirects to external domains are considered egress. If
+your app uses such redirects, you’ll need to declare those domains and add permissions for them in your
+manifest file: 
+1
+2
+3
+4
+5
+6 
+permissions:
+ external:
+ fetch:
+ backend:
+ - 'https://www.example.com'
+See Runtime egress permissions for
+detailed instructions. 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 

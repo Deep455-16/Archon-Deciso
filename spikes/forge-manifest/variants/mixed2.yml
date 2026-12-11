@@ -1,0 +1,124 @@
+app:
+  id: ari:cloud:ecosystem::app/11111111-1111-4111-8111-111111111111
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+modules:
+  jira:issueContext:
+    - key: di-issue-context
+      resource: ui
+      resolver:
+        function: resolver
+      title: Decision Intelligence
+      label: Decisions
+  jira:uiModifications:
+    - key: di-create-warning
+      title: Decision Intelligence create warning
+      resource: ui
+      resolver:
+        function: resolver
+  jira:workflowValidator:
+    - key: di-done-gate
+      name: Decision check
+      description: Blocks transition on unresolved confirmed violation.
+      function: validator
+  jira:globalPage:
+    - key: di-global
+      resource: ui
+      resolver:
+        function: resolver
+      title: Decision Intelligence
+  bitbucket:mergeCheck:
+    - key: di-merge-check
+      function: validator
+      name: Decision check
+      description: d
+      triggers:
+        - on-code-pushed
+  bitbucket:repoPullRequestOverviewPanel:
+    - key: di-pr-panel
+      resource: ui
+      resolver:
+        function: resolver
+      title: Decision Intelligence
+  trigger:
+    - key: di-issue-trigger
+      function: on-issue
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+  scheduledTrigger:
+    - key: di-daily
+      function: daily
+      interval: day
+  consumer:
+    - key: di-jobs
+      queue: di-jobs
+      function: job
+  graph:connector:
+    - key: di-connector
+      name: Decision Intelligence decisions
+      icons:
+        light: https://example.com/l.png
+        dark: https://example.com/d.png
+      objectTypes:
+        - atlassian:document
+      datasource:
+        onConnectionChange:
+          function: job
+  rovo:agent:
+    - key: di-agent
+      name: Decision Intelligence
+      description: Checks changes against engineering decisions.
+      prompt: resource:agent-prompt;agent.md
+      actions:
+        - di-preflight
+  rovo:mcp:
+    - key: di-mcp
+      name: Decision Intelligence
+      tools:
+        - di-preflight
+  action:
+    - key: di-preflight
+      name: Preflight
+      function: action-preflight
+      actionVerb: GET
+      description: Return governing decisions and graph path before coding.
+      inputs:
+        plan:
+          title: Plan
+          type: string
+          required: true
+          description: What is about to change.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: validator
+      handler: index.validate
+    - key: on-issue
+      handler: index.onIssue
+    - key: daily
+      handler: index.daily
+    - key: job
+      handler: index.job
+    - key: action-preflight
+      handler: index.preflight
+resources:
+  - key: ui
+    path: static/ui
+  - key: agent-prompt
+    path: prompts
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - read:pullrequest:bitbucket
+    - read:repository:bitbucket
+    - read:jira-user
+    - write:jira-work

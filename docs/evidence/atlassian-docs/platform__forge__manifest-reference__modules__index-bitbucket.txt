@@ -1,0 +1,103 @@
+SOURCE: https://developer.atlassian.com/platform/forge/manifest-reference/modules/index-bitbucket/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Bitbucket modules 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Overview 
+ Forge modules 
+ Automation modules 
+ Bitbucket modules 
+ Custom merge check 
+ Deployment check 
+ Dynamic Pipelines provider 
+ Project settings menu page 
+ Repository code file viewer 
+ Repository code overview card 
+ Repository code overview action 
+ Repository code overview panel 
+ Repository pull request card 
+ Repository pull request action 
+ Repository pull request overview panel 
+ Repository main menu page 
+ Repository settings menu page 
+ Workspace global page 
+ Workspace personal settings page 
+ Workspace settings menu page 
+ Compass modules 
+ Confluence modules 
+ Dashboard modules 
+ Global modules 
+ Jira modules 
+ Jira Service Management modules 
+ Customer Service Management modules 
+ Jira Software modules 
+ Rovo modules 
+ Teamwork Graph modules 
+ Connect module equivalents 
+ Last updated Dec 5, 2026 
+Bitbucket modules 
+You can only use these modules with Bitbucket: 
+Custom merge check 
+Enable a Forge app to define custom merge checks that can prevent pull requests from merging 
+Deployment check 
+Define checks that enforce deployment policies before Bitbucket Pipelines deployments proceed. 
+Dynamic Pipelines provider 
+Enable a Dynamic Pipelines provider to generate pipeline definitions at runtime with dynamic logic, configurable in a repository or workspace. 
+Project settings menu page 
+Add an item in the Forge Apps section of the left navigation in the project settings, rendering content on a new page. 
+Repository code file viewer 
+Add a custom file viewer in the Bitbucket repository source file page. 
+Repository code overview card 
+Add a card to the right sidebar of the repository Source page. 
+Repository code overview action 
+Add a menu item in the more actions menu on the repository Source page, which opens a modal dialog when clicked. 
+Repository code overview panel 
+Add a panel on the repository Source page, which is expandable/collapsible by clicking its header. 
+Repository pull request card 
+Add a card to the right sidebar of the pull request page. 
+Repository pull request action 
+Add a menu item in the more actions menu on the pull request page, which opens a modal dialog when clicked. 
+Repository pull request overview panel 
+Add a panel on the overview tab of the pull request page, which is expandable/collapsible by clicking its header. 
+Repository main menu page 
+Add a menu item at the bottom of the left navigation on the repository pages, rendering content on a new page. 
+Repository settings menu page 
+Add an item in the Forge Apps section of the left navigation in the repository settings, rendering content on a new page. 
+Workspace global page 
+Add an item to the Apps section in the Bitbucket navigation bar, rendering content on a new page. 
+Workspace personal settings page 
+Add an item to the Apps section in the personal settings dropdown menu, rendering content on a new page. 
+Workspace settings menu page 
+Add an item in the Forge Apps section of the left navigation in the workspace settings, rendering content on a new page. 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 

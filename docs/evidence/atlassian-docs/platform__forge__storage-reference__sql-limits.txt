@@ -1,0 +1,35 @@
+SOURCE: https://developer.atlassian.com/platform/forge/storage-reference/sql-limits/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Not Found - Atlassian developer documentation 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+404 
+The page you're looking for can't be found. 
+Visit our homepage , get help , or try searching: 
+ Search 
+ 

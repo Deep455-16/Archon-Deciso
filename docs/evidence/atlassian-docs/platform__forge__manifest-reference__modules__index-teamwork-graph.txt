@@ -1,0 +1,62 @@
+SOURCE: https://developer.atlassian.com/platform/forge/manifest-reference/modules/index-teamwork-graph/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Teamwork Graph modules 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Overview 
+ Forge modules 
+ Automation modules 
+ Bitbucket modules 
+ Compass modules 
+ Confluence modules 
+ Dashboard modules 
+ Global modules 
+ Jira modules 
+ Jira Service Management modules 
+ Customer Service Management modules 
+ Jira Software modules 
+ Rovo modules 
+ Teamwork Graph modules 
+ Connector 
+ Smart Link 
+ Connect module equivalents 
+ Last updated Oct 7, 2025 
+Teamwork Graph modules 
+Connector 
+Create custom Teamwork Graph connectors to ingest data into Atlassian's Teamwork Graph and make it accessible across Atlassian experiences. 
+ See Connector module 
+Smart Link 
+Enable rich link previews by creating Smart Links that automatically enrich URLs with additional metadata, thumbnails, and status indicators. 
+ See Smart Link module 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 

@@ -1,0 +1,44 @@
+SOURCE: https://developer.atlassian.com/platform/forge/limits-scheduled-trigger/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Scheduled trigger limits 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Last updated Dec 1, 2025 
+Scheduled trigger limits 
+The following limits apply to the scheduled trigger module in an app. 
+ Description Limit 
+ Total number of scheduled trigger modules in an app 5 
+ Total number of scheduled trigger modules with 
+fiveMinute intervals in an app 1 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 

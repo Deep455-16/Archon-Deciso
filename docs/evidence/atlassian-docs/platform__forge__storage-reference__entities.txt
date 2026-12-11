@@ -1,0 +1,272 @@
+SOURCE: https://developer.atlassian.com/platform/forge/storage-reference/entities/
+FETCHED: 2026-12-11 (HTML fetched with curl, tags stripped; sidebar boilerplate left in)
+
+ 
+ Custom Entity Store 
+ Developer 
+Documentation
+Resources
+ News and Updates 
+ Get Support 
+Sign in 
+ Developer 
+ Get Support 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Developer 
+Sign in 
+DOCUMENTATION 
+Cloud 
+Data Center 
+Resources 
+News and Updates 
+Get support 
+Sign in 
+ Storage overview 
+ Key-Value Store 
+ Custom Entity Store 
+ Defining entities 
+ Storing entities 
+ Querying data 
+ Running batch operations 
+ Running transactions 
+ Error handling 
+ SQL 
+ Object Store 
+ Last updated Nov 25, 2026 
+Custom Entity Store 
+The Custom Entity Store lets you store data in
+ custom entities ,
+which are data structures you can define according to your app's needs. Custom entities let you assign multiple values (or
+"attributes") to a single key (or "entity") and define indexes to optimize queries against these values. 
+Use local storage mocks (EAP) to seed and query records for the custom entities declared in your app manifest. 
+For example: 
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10 
+import kvs, { WhereConditions, Sort } from "@forge/kvs";
+await kvs
+ .entity('employee')
+ .query()
+ .index('by-age')
+ .where(WhereConditions.greaterThan(30))
+ .sort(Sort.DESC)
+ .getMany()
+Tutorial: Use custom entities 
+Understand the basics of using storing structured data through Custom Entities. 
+ Explore tutorial 
+Example: Custom entity 
+Check out a manifest file excerpt for a simple custom entity with several attributes and indexes. 
+ See example 
+Example: Complex queries 
+Examine some complex queries that can be used against an example custom entity. 
+ See example 
+Quotas and limits 
+Each installation of your app is subject to the storage quotas and limits. See Storage quotas and Storage limits for more details. 
+Platform pricing resources 
+Learn more about Forge’s pricing structure, allowances, and billing by visiting Forge platform pricing . 
+Estimate your app’s monthly costs using the cost estimator , which lets you model usage and see potential charges. 
+Scope requirement 
+Using the 
+@forge/kvs package requires the 
+storage:app scope in your manifest file: 
+1
+2
+3
+4 
+permissions:
+ scopes:
+ - storage:app
+See Permissions for more information about scopes. 
+Batch operations 
+Batch operations allow you to perform multiple SET, GET, or DELETE operations in a single request. Batch operation requests use rate limits more efficiently and can be 5 times faster than making the individual requests in parallel. 
+See Batch operations and Batch operations for custom entities for more information. 
+Type requirements 
+Stored entity values must adhere to the following type requirements: 
+ Type Requirements 
+integer Must be a 32-bit signed integer, with the following value limits:
+Minimum value: -2,147,483,648 
+Maximum value: 2,147,483,647 (inclusive) 
+float The value must either be 0, or fall within the following range limits (both inclusive):
+Positive range: 1E-130 to 9.9999999999999999999999999999999999999E+125
+Negative range: -9.9999999999999999999999999999999999999E+125 to -1E-130 
+We provide 38 digits of precision as a base-10 digit. 
+string 
+Must be a free-form, UTF-8 character sequence 
+Must contain at least one non-whitespace character 
+Must not be empty 
+boolean Can only be 
+true or 
+false 
+any 
+The 
+any type supports the following values: 
+string 
+integer 
+float 
+boolean 
+object 
+array 
+The Custom Entity Store strictly enforces attribute types.
+Attempting to store a value whose type doesn't
+match its field will result in an error (for example, when you try to set a 
+string value to an attribute with an 
+integer type). 
+Data residency 
+The Atlassian cloud provides features that allow admins to control and verify where their Jira and Confluence data is hosted. These features support them in meeting company requirements or regulatory obligations relating to data residency. 
+Forge's persistent storage options 
+use this same cloud infrastructure to store data. This allows Forge to extend similar data residency
+features to your app. All data stored on Forge persistent storage automatically inherit these features. 
+Specifically, if your app stores data on Forge persistent storage, an admin can control where that
+data is stored.
+For more details about how this works, see Data residency . 
+Partitioning 
+Data in Forge hosted storage is namespaced. The namespace includes all metadata relevant to an app's current installation. As a result: 
+Only your app can read and write your stored data. 
+An app can only access its data for the same environment. 
+Keys or table names only need to be unique for an individual installation of your app. 
+Data stored by your Forge app for one Atlassian app is not accessible from other Atlassian apps.
+For example, data stored in Jira is not accessible from Confluence or vice versa. 
+Your app cannot read stored data from different sites, Atlassian apps, and app environments. 
+ Quotas and limits are not
+shared between individual installations of your app. 
+Security and durability 
+Data is transferred, encrypted, and stored on disk according to the Atlassian cloud’s data encryption policies 
+ . Once stored, data will persist until deleted or updated by your app. 
+In addition, the Atlassian Cloud backs up all persistent storage for disaster recovery. 
+Conflict resolution 
+By default, Forge writes to keys using 
+set or 
+delete use a last write wins conflict resolution strategy.
+You can override this behaviour using the 
+keyPolicy option. 
+Writes to individual keys are atomic. Values are either updated in full or not at all. 
+Supported values 
+The app storage API is able to persist any JSON data type except 
+null . For example: 
+arrays 
+booleans 
+numbers 
+objects 
+strings 
+The JavaScript storage API serializes your objects using 
+JSON.stringify , and as such removes functions and the value 
+undefined from any object you attempt to serialize. 
+Cursors 
+The Key-Value Store and Custom Entity Store use cursors for paginated data access. Queries (both through the Query builder and Complex Query builder ) return a cursor in the results. This cursor can be provided to subsequent queries to paginate over larger data sets than you would otherwise be able to fetch. 
+Cursors are derived from underlying storage identifiers, and hence are subject to change anytime there is any change in how these underlying storage identifiers are created. This means that cursors are not stable and should not be persisted. 
+You will have to use the same parameters as the initial query. See the example below. 
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32 
+// Inserts some dummy data
+await kvs.set('account.1', 'account 1');
+await kvs.set('account.2', 'account 2');
+await kvs.set('account.3', 'account 3');
+await kvs.set('account.4', 'account 4');
+await kvs.set('account.5', 'account 5');
+await kvs.set('user.1', 'user 1');
+await kvs.set('user.2', 'user 2');
+await kvs.set('user.3', 'user 3');
+await kvs.set('user.4', 'user 4');
+// Fetch up to 2 results, but will return "account.1" and "account.2" and a cursor to next page
+const { nextCursor: firstCursor } = await kvs
+ .query()
+ .limit(2)
+ .where('key', WhereConditions.beginsWith('account.'))
+ .getMany();
+// Fetch up to 2 results after the cursor, but will return "account.3" and "account.4" and a cursor to next page
+const { nextCursor: secondCursor } = await kvs.query()
+ .limit(2)
+ .where('key', WhereConditions.beginsWith('account.'))
+ .cursor(firstCursor)
+ .getMany();
+// Fetch up to 2 results, but will only return "account.5" and no cursor
+const { nextCursor: undefinedCursor } = await kvs.query()
+ .limit(2)
+ .where('key', WhereConditions.beginsWith('account.'))
+ .cursor(secondCursor)
+ .getMany();
+Key ordering 
+Keys are lexicographically ordered; this means, for example, that the Query builder and Complex Query builder ) will return entities ordered by their key. This property can be used to group related entities or build ad-hoc indexes. 
+The Key-Value Store and Custom Entity Store don't support indexing of arbitrary attributes. However, it is possible to support this sort of access pattern if your keys are constructed in such a way as to support indexed reads. 
+Hierarchical keys can be constructed to allow for nested entities to be fetched in a single list operation such as the example below. 
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14 
+import { kvs, WhereConditions } from '@forge/kvs';
+// Nested entities
+await kvs.set('survey-responses#1#{UUID}', { });
+await kvs.set('survey-responses#1#{UUID}', { });
+await kvs.set('survey-responses#1#{UUID}', { });
+await kvs.set('survey-responses#1#{UUID}', { });
+const results = await kvs
+ .query()
+ .where('key', WhereConditions.beginsWith('survey-response#1#'))
+ .limit(10)
+ .getMany();
+Data consistency 
+The 
+entity().query method used by the Custom Entity Store is eventually consistent. This means that the method returns data that may be slightly out of date. 
+The 
+entity().get method , on the other hand, is strictly consistent. It will always return current data. 
+Rate this page: 
+ Unusable 
+ Poor 
+ Okay 
+ Good 
+ Excellent 
+ 
