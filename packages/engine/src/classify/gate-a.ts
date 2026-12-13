@@ -71,6 +71,23 @@ function buildGroundedExplanation(
   };
 }
 
+const ISSUE_PATH_MENTION_RE =
+  /(?:^|[\s`"'(])([a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._*-]+)+\.[a-zA-Z0-9]{1,8}|(?:services|packages|apps|src|db|infra)\/[a-zA-Z0-9._/-]+)/g;
+
+function extractMentionedPathsFromText(texts: readonly string[]): readonly string[] {
+  const paths = new Set<string>();
+  for (const text of texts) {
+    if (!text) continue;
+    for (const m of text.matchAll(ISSUE_PATH_MENTION_RE)) {
+      const candidate = m[1]?.replace(/^\.\//, '').replace(/[.,:;!?`'")]+$/, '');
+      if (candidate && candidate.includes('/') && !candidate.startsWith('http')) {
+        paths.add(candidate);
+      }
+    }
+  }
+  return [...paths].sort();
+}
+
 export interface EvaluateGateAInput {
   readonly subject: ChangeSubject;
   readonly decisions: readonly DecisionRecord[];
@@ -104,9 +121,17 @@ export function evaluateGateA(input: EvaluateGateAInput): GateAEvaluationResult 
   ];
   const adrMarkers = extractAdrMarkers(textSources, adrToDecisionId);
 
+  const textPaths =
+    input.subject.kind === 'jira_issue'
+      ? extractMentionedPathsFromText([input.subject.title, input.subject.description])
+      : [];
+  const mergedChangedFiles = [
+    ...new Set([...diffArtifacts.changedFiles, ...textPaths]),
+  ].sort();
+
   const resolvedTargets = input.graph.resolveSubjectTargets(
     input.subject,
-    diffArtifacts.changedFiles,
+    mergedChangedFiles,
     diffArtifacts.dependencyChanges,
   );
 
@@ -149,13 +174,13 @@ export function evaluateGateA(input: EvaluateGateAInput): GateAEvaluationResult 
     const graphPath = shortestPathByDecision.get(decision.id);
     const nonPkgScope = evaluateAffectsScope(
       decision,
-      diffArtifacts.changedFiles,
+      mergedChangedFiles,
       [], // Package matcher alone without component/path scope must not trigger cross-domain false positives
       resolvedTargets,
     );
     const fullScope = evaluateAffectsScope(
       decision,
-      diffArtifacts.changedFiles,
+      mergedChangedFiles,
       diffArtifacts.dependencyChanges,
       resolvedTargets,
     );
@@ -177,7 +202,7 @@ export function evaluateGateA(input: EvaluateGateAInput): GateAEvaluationResult 
     const constraintMatches = evaluateDecisionConstraints({
       decision,
       isDirectTarget,
-      changedFiles: diffArtifacts.changedFiles,
+      changedFiles: mergedChangedFiles,
       depChanges: diffArtifacts.dependencyChanges,
       textSources,
     });
@@ -353,7 +378,7 @@ export function evaluateGateA(input: EvaluateGateAInput): GateAEvaluationResult 
     effectiveVerdict,
     confidence: topConfidence,
     resolvedTargets,
-    changedFiles: diffArtifacts.changedFiles,
+    changedFiles: mergedChangedFiles,
     extractedDependencies: diffArtifacts.dependencyChanges,
     adrMarkers,
     findings,

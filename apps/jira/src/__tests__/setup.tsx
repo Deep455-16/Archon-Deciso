@@ -1,44 +1,46 @@
 import { vi } from 'vitest';
 import '@testing-library/jest-dom';
 
-// Mock Forge runtime globals
+// Mock Forge runtime globals & @forge/bridge
 export const mockInvoke = vi.fn();
+export const mockRovoOpen = vi.fn().mockResolvedValue(undefined);
+export const mockRovoIsEnabled = vi.fn().mockResolvedValue(true);
+export const mockRequestJira = vi.fn();
+export const mockGetContext = vi.fn().mockResolvedValue({
+  accountId: 'acc-test-user',
+  extension: { type: 'jira:globalPage' },
+});
+
 Object.defineProperty(window, '__FORGE_INVOKE__', {
   value: mockInvoke,
   writable: true,
   configurable: true,
 });
 
+vi.mock('@forge/bridge', () => ({
+  invoke: (...args: unknown[]) => mockInvoke(...args),
+  rovo: {
+    open: (...args: unknown[]) => mockRovoOpen(...args),
+    isEnabled: (...args: unknown[]) => mockRovoIsEnabled(...args),
+  },
+  requestJira: (...args: unknown[]) => mockRequestJira(...args),
+  view: {
+    getContext: (...args: unknown[]) => mockGetContext(...args),
+    theme: { enable: vi.fn().mockResolvedValue(undefined) },
+  },
+}));
+
 // Mock @forge/api/agentic-ui
 vi.mock('@forge/api/agentic-ui', () => ({
-  defineTool: <TInput, TOutput, TConfig>(config: {
-    run: (input: TInput) => Promise<{ text: string; ui?: any; completed: boolean }>;
+  defineTool: <TInput,>(config: {
+    run: (input: TInput) => Promise<{ text: string; ui?: unknown; completed: boolean }>;
   }) => ({
     run: config.run,
   }),
-  JsonObject: {} as any,
+  JsonObject: {} as Record<string, unknown>,
 }));
 
-// Mock @forge/resolver
-vi.mock('@forge/resolver', () => {
-  return {
-    default: class MockResolver {
-      private definitions: Record<string, Function> = {};
-
-      define(key: string, fn: Function) {
-        this.definitions[key] = fn;
-        return this;
-      }
-
-      getDefinitions() {
-        return this.definitions;
-      }
-    },
-    Request: class MockRequest<T> {
-      constructor(public payload: T) {}
-    },
-  };
-});
+// Note: Do NOT mock @forge/resolver globally so real Resolver.getDefinitions() context/principal mapping can be tested.
 
 // Mock @forge/events
 vi.mock('@forge/events', () => ({
@@ -48,17 +50,19 @@ vi.mock('@forge/events', () => ({
 
 // Mock @xyflow/react for testing
 vi.mock('@xyflow/react', () => ({
-  ReactFlow: ({ children }: any) => <div data-testid="react-flow">{children}</div>,
+  ReactFlow: ({ children }: { children?: React.ReactNode }) => (
+    <div data-testid="react-flow">{children}</div>
+  ),
   Background: () => <div data-testid="background" />,
   Controls: () => <div data-testid="controls" />,
   MiniMap: () => <div data-testid="minimap" />,
-  addEdge: vi.fn((connection: any, edges: any[]) => [...edges, connection]),
-  Connection: {} as any,
-  NodeTypes: {} as any,
-  EdgeTypes: {} as any,
-  MarkerType: {} as any,
-  Position: {} as any,
-  XYPosition: {} as any,
+  addEdge: vi.fn((connection: unknown, edges: unknown[]) => [...edges, connection]),
+  Connection: {},
+  NodeTypes: {},
+  EdgeTypes: {},
+  MarkerType: { ArrowClosed: 'arrowclosed' },
+  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
+  XYPosition: {},
 }));
 
 // Mock react-dom/client
@@ -69,13 +73,14 @@ vi.mock('react-dom/client', () => ({
   })),
 }));
 
-// Suppress console errors in tests
+// Suppress noisy React warnings in tests
 const originalError = console.error;
 beforeAll(() => {
-  console.error = (...args) => {
-    if (args[0]?.includes?.('Warning: ReactDOM.render is no longer supported')) return;
-    if (args[0]?.includes?.('act(...)')) return;
-    originalError.apply(console, args);
+  console.error = (...args: unknown[]) => {
+    const first = typeof args[0] === 'string' ? args[0] : '';
+    if (first.includes('Warning: ReactDOM.render is no longer supported')) return;
+    if (first.includes('act(...)')) return;
+    originalError.apply(console, args as never[]);
   };
 });
 

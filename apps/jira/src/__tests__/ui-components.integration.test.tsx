@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { ForgeProvider, useForge } from '../hooks/ForgeProvider';
-import { mockInvoke } from './setup';
+import { App } from '../ui/global-page/App';
+import { ExceptionManager } from '../ui/components/ExceptionManager';
+import { IssuePanelApp } from '../ui/issue-panel/App';
+import { mockInvoke, mockRovoIsEnabled, mockRovoOpen } from './setup';
 
 // Mock Forge global
 Object.defineProperty(window, '__FORGE_INVOKE__', {
@@ -26,7 +29,7 @@ describe('ForgeProvider Integration', () => {
     render(
       <ForgeProvider>
         <TestComponent />
-      </ForgeProvider>
+      </ForgeProvider>,
     );
 
     fireEvent.click(screen.getByText('Test'));
@@ -36,8 +39,13 @@ describe('ForgeProvider Integration', () => {
   });
 
   it('should track loading state', async () => {
-    let resolveInvoke: any;
-    mockInvoke.mockImplementation(() => new Promise(resolve => { resolveInvoke = resolve; }));
+    let resolveInvoke: (value: unknown) => void = () => {};
+    mockInvoke.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveInvoke = resolve;
+        }),
+    );
 
     const TestComponent = () => {
       const { invoke, loading } = useForge();
@@ -55,7 +63,7 @@ describe('ForgeProvider Integration', () => {
     render(
       <ForgeProvider>
         <TestComponent />
-      </ForgeProvider>
+      </ForgeProvider>,
     );
 
     fireEvent.click(screen.getByText('Invoke'));
@@ -77,7 +85,7 @@ describe('ForgeProvider Integration', () => {
       const handleClick = async () => {
         try {
           await invoke('failingFunction', {});
-        } catch (e) {
+        } catch {
           // Expected
         }
       };
@@ -92,7 +100,7 @@ describe('ForgeProvider Integration', () => {
     render(
       <ForgeProvider>
         <TestComponent />
-      </ForgeProvider>
+      </ForgeProvider>,
     );
 
     fireEvent.click(screen.getByText('Invoke'));
@@ -107,7 +115,7 @@ describe('ForgeProvider Integration', () => {
       try {
         useForge();
         return <div>Should not render</div>;
-      } catch (e) {
+      } catch {
         return <div>Caught error</div>;
       }
     };
@@ -124,8 +132,14 @@ describe('GraphVisualization Component', () => {
   });
 
   it('should render loading state', () => {
-    // Mock the component since it requires @xyflow/react
-    const MockGraphVisualization = ({ loading, error, onRefresh }: any) => {
+    const MockGraphVisualization = ({
+      loading,
+      error,
+    }: {
+      loading: boolean;
+      error: string | null;
+      onRefresh: () => void;
+    }) => {
       if (loading) return <div data-testid="loading">Loading graph...</div>;
       if (error) return <div data-testid="error">Error: {error}</div>;
       return <div data-testid="graph">Graph rendered</div>;
@@ -136,7 +150,14 @@ describe('GraphVisualization Component', () => {
   });
 
   it('should render error state', () => {
-    const MockGraphVisualization = ({ loading, error, onRefresh }: any) => {
+    const MockGraphVisualization = ({
+      loading,
+      error,
+    }: {
+      loading: boolean;
+      error: string | null;
+      onRefresh: () => void;
+    }) => {
       if (loading) return <div data-testid="loading">Loading graph...</div>;
       if (error) return <div data-testid="error">Error: {error}</div>;
       return <div data-testid="graph">Graph rendered</div>;
@@ -147,7 +168,14 @@ describe('GraphVisualization Component', () => {
   });
 
   it('should render graph when loaded', () => {
-    const MockGraphVisualization = ({ loading, error, onRefresh }: any) => {
+    const MockGraphVisualization = ({
+      loading,
+      error,
+    }: {
+      loading: boolean;
+      error: string | null;
+      onRefresh: () => void;
+    }) => {
       if (loading) return <div data-testid="loading">Loading graph...</div>;
       if (error) return <div data-testid="error">Error: {error}</div>;
       return <div data-testid="graph">Graph rendered</div>;
@@ -158,73 +186,191 @@ describe('GraphVisualization Component', () => {
   });
 });
 
-describe('Global Page App Component', () => {
+describe('Real Phase 1 UI Components', () => {
+  const sampleOverview = {
+    decisions: [
+      {
+        id: 'DEC-002',
+        title: '[SAMPLE] Forbid Redis in payment services',
+        status: 'Approved',
+        domain: 'payments',
+        reversibility: 'one-way-door',
+        blastRadius: 'cross-team',
+        owner: 'acc-owner',
+        ownerDisplayName: 'Maya Chen',
+        approvers: ['acc-reviewer'],
+        affectedServices: ['payment-processing-service'],
+        affectedPaths: ['services/payment/**'],
+        date: '2026-12-01',
+        statement: 'Payment services must not introduce Redis.',
+      },
+    ],
+    graph: {
+      nodes: [{ id: 'svc:payment-processing-service', type: 'service', name: 'payment-processing-service' }],
+      edges: [],
+    },
+    driftRecords: [],
+    exceptions: [],
+    ledger: [],
+    ledgerVerification: { valid: true, checkedCount: 1 },
+    metrics: {
+      totalDecisions: 1,
+      approvedDecisions: 1,
+      pendingDecisions: 0,
+      pendingExceptions: 0,
+      activeExceptions: 0,
+      driftCount: 0,
+      domainCounts: { payments: 1 },
+    },
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
-    mockInvoke.mockResolvedValue({});
+    mockRovoIsEnabled.mockResolvedValue(true);
+    mockRovoOpen.mockResolvedValue(undefined);
   });
 
-  it('should render tabs', () => {
-    const MockApp = () => (
-      <div>
-        <button data-tab="registry">Decision Registry</button>
-        <button data-tab="graph">Decision Graph</button>
-        <button data-tab="drift">Drift Dashboard</button>
-        <button data-tab="exceptions">Exception Manager</button>
-        <button data-tab="whatif">What-If Simulator</button>
-      </div>
-    );
+  it('renders Rovo-centric Global Page App and validates New Decision form inline without window.alert', async () => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    mockInvoke.mockImplementation(async (fn: string) => {
+      if (fn === 'getCurrentActor') {
+        return { authenticated: true, accountId: 'acc-owner', displayName: 'Alice Proposer' };
+      }
+      if (fn === 'getDashboardOverview') {
+        return sampleOverview;
+      }
+      if (fn === 'searchJiraUsers') {
+        return [{ accountId: 'acc-reviewer', displayName: 'Bob Reviewer' }];
+      }
+      return {};
+    });
 
     render(
       <ForgeProvider>
-        <MockApp />
-      </ForgeProvider>
+        <App />
+      </ForgeProvider>,
     );
 
-    expect(screen.getByText('Decision Registry')).toBeInTheDocument();
-    expect(screen.getByText('Decision Graph')).toBeInTheDocument();
-    expect(screen.getByText('Drift Dashboard')).toBeInTheDocument();
-    expect(screen.getByText('Exception Manager')).toBeInTheDocument();
-    expect(screen.getByText('What-If Simulator')).toBeInTheDocument();
-  });
-});
-
-describe('Issue Panel App Component', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockInvoke.mockResolvedValue({});
-  });
-
-  it('should load issue key and evaluate', async () => {
-    mockInvoke
-      .mockResolvedValueOnce('PAY-101') // getCurrentIssueKey
-      .mockResolvedValueOnce({ overallVerdict: 'ALIGNED' }) // evaluateIssueGateA
-      .mockResolvedValueOnce({ issueKey: 'PAY-101', summary: 'Test' }); // getIssueContext
-
-    const MockIssuePanel = () => {
-      const { invoke } = useForge();
-      return (
-        <div>
-          <button onClick={async () => {
-            const key = await invoke('getCurrentIssueKey', {});
-            await invoke('evaluateIssueGateA', { issueKey: key });
-            await invoke('getIssueContext', { issueKey: key });
-          }}>
-            Load Issue
-          </button>
-        </div>
-      );
-    };
-
-    render(
-      <ForgeProvider>
-        <MockIssuePanel />
-      </ForgeProvider>
-    );
-
-    fireEvent.click(screen.getByText('Load Issue'));
     await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledTimes(3);
+      expect(screen.getByText('Archon-Deciso')).toBeInTheDocument();
+      expect(screen.getAllByText('Rovo Intelligence').length).toBeGreaterThan(0);
+    });
+
+    // Navigate to Decision Registry
+    fireEvent.click(screen.getByText('Decision Registry'));
+    await waitFor(() => {
+      expect(screen.getByText('[SAMPLE] Forbid Redis in payment services')).toBeInTheDocument();
+    });
+
+    // Open New Decision Modal and trigger inline validation on empty submit
+    fireEvent.click(screen.getAllByText('+ New Decision')[0]!);
+    await waitFor(() => {
+      expect(screen.getByText('Submit Decision Proposal')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Submit Decision Proposal'));
+    await waitFor(() => {
+      expect(screen.getByText(/Title must be between 3 and 120 characters/i)).toBeInTheDocument();
+    });
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it('renders ExceptionManager two-step request form and submits without spoofed identity', async () => {
+    mockInvoke.mockResolvedValue({ id: 'EXC-0001', status: 'pending' });
+    const onRefresh = vi.fn();
+
+    render(
+      <ForgeProvider>
+        <ExceptionManager
+          actor={{ authenticated: true, accountId: 'acc-requester', displayName: 'Eve Engineer' }}
+          exceptions={[]}
+          decisions={sampleOverview.decisions as never}
+          onRefresh={onRefresh}
+          loading={false}
+          error={null}
+        />
+      </ForgeProvider>,
+    );
+
+    fireEvent.click(screen.getByText('+ Request Exception'));
+    fireEvent.change(screen.getByLabelText(/Governing Decision/i), {
+      target: { value: 'DEC-002' },
+    });
+    fireEvent.change(screen.getByLabelText(/Jira Issue Key/i), {
+      target: { value: 'ENGS-30' },
+    });
+    fireEvent.change(screen.getByLabelText(/Architectural Justification/i), {
+      target: { value: 'Need 7 days migration window for legacy queue cleanup.' },
+    });
+    fireEvent.click(screen.getByText('Submit Waiver Request'));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('requestException', {
+        decisionId: 'DEC-002',
+        subjectId: 'ENGS-30',
+        reason: 'Need 7 days migration window for legacy queue cleanup.',
+        requestedDays: 14,
+      });
+    });
+    expect(onRefresh).toHaveBeenCalled();
+  });
+
+  it('renders IssuePanelApp with real Gate A results and triggers Ask Rovo bridge', async () => {
+    mockInvoke.mockImplementation(async (fn: string) => {
+      if (fn === 'getCurrentIssueKey') return 'ENGS-30';
+      if (fn === 'getIssueContext') {
+        return {
+          issueKey: 'ENGS-30',
+          summary: 'Introduce Redis session cache in payment service',
+          issueType: 'Story',
+          status: 'In Progress',
+          assignee: 'Eve Engineer',
+          labels: ['payments'],
+          components: ['payment-processing-service'],
+          changedFiles: [],
+          linkedPRs: [],
+        };
+      }
+      if (fn === 'evaluateIssueGateA') {
+        return {
+          subjectId: 'ENGS-30',
+          subjectType: 'issue',
+          overallVerdict: 'CONFIRMED_VIOLATION',
+          effectiveVerdict: 'CONFIRMED_VIOLATION',
+          confidence: 'deterministic',
+          groundedExplanation: 'Payment service forbids Redis per DEC-002.',
+          classifications: [
+            {
+              verdict: 'CONFIRMED_VIOLATION',
+              decisionId: 'DEC-002',
+              decisionTitle: 'Forbid Redis',
+              constraintIds: ['C-REDIS'],
+              graphPath: 'payment-processing-service -> governed_by -> DEC-002',
+              explanation: 'Mentions introducing Redis.',
+              evidence: [{ type: 'Constraint', path: 'DEC-002', snippet: 'No Redis' }],
+            },
+          ],
+          deterministicChecks: [],
+          retrievalResults: [],
+        };
+      }
+      return {};
+    });
+
+    render(
+      <ForgeProvider>
+        <IssuePanelApp />
+      </ForgeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('ENGS-30')).toBeInTheDocument();
+      expect(screen.getByText('Effective: CONFIRMED_VIOLATION')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText(/Ask Rovo About Issue/i));
+    await waitFor(() => {
+      expect(mockRovoOpen).toHaveBeenCalledTimes(1);
     });
   });
 });

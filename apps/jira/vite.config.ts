@@ -15,7 +15,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@decision-intelligence/engine': resolve(__dirname, '../packages/engine/src'),
+      '@decision-intelligence/engine': resolve(__dirname, '../../packages/engine/src/index.ts'),
     },
   },
   define: {

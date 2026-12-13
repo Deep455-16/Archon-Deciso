@@ -1,148 +1,408 @@
-import React from 'react';
-
-interface DriftRecord {
-  id: string;
-  subjectId: string;
-  subjectTitle: string;
-  completedAt: string;
-  touchedTargets: string[];
-  governingDecisionIds: string[];
-  reason: 'no_recorded_check' | 'expired_exception_unremediated' | 'unresolved_violation_merged';
-}
+import React, { useMemo, useState } from 'react';
+import {
+  formatShortDate,
+  SHARED_STYLES,
+  THEME,
+  type UiAuditEntry,
+  type UiDriftRecord,
+} from '../theme/styles';
 
 interface DriftDashboardProps {
-  driftRecords: unknown[];
-  onRefresh: () => void;
-  loading: boolean;
-  error: string | null;
+  readonly driftRecords: readonly UiDriftRecord[];
+  readonly ledger: readonly UiAuditEntry[];
+  readonly ledgerVerification: {
+    readonly valid: boolean;
+    readonly checkedCount: number;
+    readonly brokenAtSeq?: number;
+  };
+  readonly onRefresh: () => void;
+  readonly onOpenDecision?: (decisionId: string) => void;
+  readonly loading: boolean;
+  readonly error: string | null;
 }
 
-export function DriftDashboard({ driftRecords, onRefresh, loading, error }: DriftDashboardProps) {
-  if (loading) {
-    return <div style={styles['loading']}>Loading drift records...</div>;
-  }
+const REASON_META: Record<
+  UiDriftRecord['reason'],
+  { readonly label: string; readonly bg: string; readonly color: string; readonly border: string }
+> = {
+  no_recorded_check: {
+    label: 'No Gate A Check',
+    bg: THEME.amberSoft,
+    color: '#FCD34D',
+    border: 'rgba(245, 158, 11, 0.35)',
+  },
+  expired_exception_unremediated: {
+    label: 'Expired Exception',
+    bg: THEME.redSoft,
+    color: '#FCA5A5',
+    border: 'rgba(239, 68, 68, 0.4)',
+  },
+  unresolved_violation_merged: {
+    label: 'Unresolved Violation',
+    bg: THEME.redSoft,
+    color: '#FCA5A5',
+    border: 'rgba(239, 68, 68, 0.4)',
+  },
+};
 
-  if (error) {
+export function DriftDashboard({
+  driftRecords,
+  ledger,
+  ledgerVerification,
+  onRefresh,
+  onOpenDecision,
+  loading,
+  error,
+}: DriftDashboardProps) {
+  const [ledgerQuery, setLedgerQuery] = useState('');
+  const [section, setSection] = useState<'drift' | 'ledger'>('drift');
+
+  const stats = useMemo(
+    () => ({
+      total: driftRecords.length,
+      noCheck: driftRecords.filter((r) => r.reason === 'no_recorded_check').length,
+      expiredException: driftRecords.filter(
+        (r) => r.reason === 'expired_exception_unremediated',
+      ).length,
+      unresolvedViolation: driftRecords.filter(
+        (r) => r.reason === 'unresolved_violation_merged',
+      ).length,
+    }),
+    [driftRecords],
+  );
+
+  const filteredLedger = useMemo(() => {
+    const ordered = [...ledger].reverse();
+    const q = ledgerQuery.trim().toLowerCase();
+    if (!q) return ordered;
+    return ordered.filter(
+      (entry) =>
+        entry.action.toLowerCase().includes(q) ||
+        entry.actor.toLowerCase().includes(q) ||
+        entry.summary.toLowerCase().includes(q) ||
+        (entry.decisionId ?? '').toLowerCase().includes(q) ||
+        (entry.subjectId ?? '').toLowerCase().includes(q),
+    );
+  }, [ledger, ledgerQuery]);
+
+  if (loading && driftRecords.length === 0 && ledger.length === 0) {
     return (
-      <div style={styles['error']}>
-        <p>Error loading drift records: {error}</p>
-        <button onClick={onRefresh} style={styles['button']}>Retry</button>
+      <div style={{ ...SHARED_STYLES['card'], color: THEME.textSecondary }}>
+        Loading drift & audit ledger...
       </div>
     );
   }
 
-  const records = driftRecords as DriftRecord[];
-
-  const reasonLabels: Record<DriftRecord['reason'], { label: string; color: string }> = {
-    no_recorded_check: { label: 'No Gate A Check', color: '#ff8b00' },
-    expired_exception_unremediated: { label: 'Expired Exception', color: '#de350b' },
-    unresolved_violation_merged: { label: 'Unresolved Violation', color: '#de350b' },
-  };
-
-  const stats = {
-    total: records.length,
-    noCheck: records.filter(r => r.reason === 'no_recorded_check').length,
-    expiredException: records.filter(r => r.reason === 'expired_exception_unremediated').length,
-    unresolvedViolation: records.filter(r => r.reason === 'unresolved_violation_merged').length,
-  };
+  if (error) {
+    return (
+      <div style={SHARED_STYLES['errorBanner']}>
+        <div style={{ marginBottom: '8px' }}>Error loading drift records: {error}</div>
+        <button type="button" onClick={onRefresh} style={SHARED_STYLES['btnSecondary']}>
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div style={styles['container']}>
-      <div style={styles['toolbar']}>
-        <h2 style={styles['sectionTitle']}>Drift Dashboard</h2>
-        <button onClick={onRefresh} style={styles['button']} disabled={loading}>
-          {loading ? 'Refreshing...' : 'Refresh'}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '12px',
+        }}
+      >
+        <div>
+          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: THEME.textPrimary }}>
+            Drift Monitor & Cryptographic Audit Ledger
+          </h2>
+          <p style={{ margin: '4px 0 0', fontSize: '13px', color: THEME.textSecondary }}>
+            Track unverified changes on governed components and inspect the tamper-evident SHA-256
+            governance trail.
+          </p>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span
+            style={{
+              ...SHARED_STYLES['badge'],
+              background: ledgerVerification.valid ? THEME.emeraldSoft : THEME.redSoft,
+              color: ledgerVerification.valid ? '#6EE7B7' : '#FCA5A5',
+              border: `1px solid ${
+                ledgerVerification.valid ? 'rgba(16, 185, 129, 0.35)' : 'rgba(239, 68, 68, 0.4)'
+              }`,
+            }}
+          >
+            {ledgerVerification.valid
+              ? `Chain Verified (${ledgerVerification.checkedCount})`
+              : `Chain Integrity Issue${ledgerVerification.brokenAtSeq ? ` #${ledgerVerification.brokenAtSeq}` : ''}`}
+          </span>
+          <button
+            type="button"
+            onClick={onRefresh}
+            style={SHARED_STYLES['btnSecondary']}
+            disabled={loading}
+          >
+            {loading ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation */}
+      <div style={{ display: 'flex', gap: '8px' }}>
+        <button
+          type="button"
+          onClick={() => setSection('drift')}
+          style={{
+            padding: '7px 14px',
+            borderRadius: '8px',
+            border: `1px solid ${section === 'drift' ? THEME.borderAccent : THEME.border}`,
+            background: section === 'drift' ? THEME.accentSoft : THEME.bgSurface,
+            color: section === 'drift' ? '#C7D2FE' : THEME.textSecondary,
+            fontSize: '13px',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Architectural Drift ({driftRecords.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection('ledger')}
+          style={{
+            padding: '7px 14px',
+            borderRadius: '8px',
+            border: `1px solid ${section === 'ledger' ? THEME.borderAccent : THEME.border}`,
+            background: section === 'ledger' ? THEME.accentSoft : THEME.bgSurface,
+            color: section === 'ledger' ? '#C7D2FE' : THEME.textSecondary,
+            fontSize: '13px',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          SHA-256 Audit Ledger ({ledger.length})
         </button>
       </div>
 
-      <div style={styles['statsGrid']}>
-        <StatCard title="Total Drift Records" value={stats.total} color="#172b4d" />
-        <StatCard title="No Gate A Check" value={stats.noCheck} color="#ff8b00" />
-        <StatCard title="Expired Exceptions" value={stats.expiredException} color="#de350b" />
-        <StatCard title="Unresolved Violations" value={stats.unresolvedViolation} color="#de350b" />
-      </div>
-
-      <div style={styles['tableContainer']}>
-        <table style={styles['table']}>
-          <thead>
-            <tr style={styles['headerRow']}>
-              <th style={styles['headerCell']}>Subject</th>
-              <th style={styles['headerCell']}>Title</th>
-              <th style={styles['headerCell']}>Completed</th>
-              <th style={styles['headerCell']}>Touched Targets</th>
-              <th style={styles['headerCell']}>Governing Decisions</th>
-              <th style={styles['headerCell']}>Reason</th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.map(record => (
-              <tr key={record.id} style={styles['row']}>
-                <td style={styles['cell']}><code style={styles['code']}>{record.subjectId}</code></td>
-                <td style={styles['cell']}>{record.subjectTitle}</td>
-                <td style={styles['cell']}>{new Date(record.completedAt).toLocaleString()}</td>
-                <td style={styles['cell']}>
-                  <div style={styles['tagContainer']}>
-                    {record.touchedTargets.map(t => (
-                      <span key={t} style={styles['tag']}>{t}</span>
-                    ))}
-                  </div>
-                </td>
-                <td style={styles['cell']}>
-                  <div style={styles['tagContainer']}>
-                    {record.governingDecisionIds.map(d => (
-                      <span key={d} style={styles['decisionTag']}>{d}</span>
-                    ))}
-                  </div>
-                </td>
-                <td style={styles['cell']}>
-                  <span style={{ ...styles['badge'], background: reasonLabels[record.reason].color }}>
-                    {reasonLabels[record.reason].label}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {records.length === 0 && (
-          <div style={styles['emptyState']}>
-            No drift detected. All changes are properly governed.
+      {section === 'drift' ? (
+        <>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+              gap: '12px',
+            }}
+          >
+            <StatTile label="Total Drift Records" value={stats.total} accent={THEME.textPrimary} />
+            <StatTile label="No Gate A Check" value={stats.noCheck} accent={THEME.amber} />
+            <StatTile label="Expired Exceptions" value={stats.expiredException} accent={THEME.red} />
+            <StatTile label="Unresolved Violations" value={stats.unresolvedViolation} accent={THEME.red} />
           </div>
-        )}
-      </div>
+
+          <div style={{ ...SHARED_STYLES['card'], padding: 0, overflowX: 'auto' }}>
+            {driftRecords.length === 0 ? (
+              <div style={{ padding: '32px', textAlign: 'center', color: THEME.textSecondary }}>
+                No drift detected. All completed changes on governed components have recorded Gate A
+                checks or active waivers.
+              </div>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr
+                    style={{
+                      background: THEME.bgSurfaceElevated,
+                      borderBottom: `1px solid ${THEME.border}`,
+                      textAlign: 'left',
+                    }}
+                  >
+                    <th style={thStyle}>Subject</th>
+                    <th style={thStyle}>Title</th>
+                    <th style={thStyle}>Completed</th>
+                    <th style={thStyle}>Touched Targets</th>
+                    <th style={thStyle}>Governing Decisions</th>
+                    <th style={thStyle}>Drift Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {driftRecords.map((record, idx) => {
+                    const meta = REASON_META[record.reason];
+                    return (
+                      <tr
+                        key={`${record.subjectId}-${idx}`}
+                        style={{ borderBottom: `1px solid ${THEME.border}` }}
+                      >
+                        <td style={tdStyle}>
+                          <code style={SHARED_STYLES['code']}>{record.subjectId}</code>
+                        </td>
+                        <td style={{ ...tdStyle, color: THEME.textPrimary }}>{record.subjectTitle}</td>
+                        <td style={{ ...tdStyle, color: THEME.textSecondary }}>
+                          {formatShortDate(record.completedAt)}
+                        </td>
+                        <td style={tdStyle}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                            {record.touchedTargets.map((target) => (
+                              <code key={target} style={SHARED_STYLES['code']}>
+                                {target}
+                              </code>
+                            ))}
+                          </div>
+                        </td>
+                        <td style={tdStyle}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                            {record.governingDecisionIds.map((id) =>
+                              onOpenDecision ? (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  onClick={() => onOpenDecision(id)}
+                                  style={{
+                                    ...SHARED_STYLES['code'],
+                                    cursor: 'pointer',
+                                    color: '#A5B4FC',
+                                  }}
+                                >
+                                  {id}
+                                </button>
+                              ) : (
+                                <code key={id} style={SHARED_STYLES['code']}>
+                                  {id}
+                                </code>
+                              ),
+                            )}
+                          </div>
+                        </td>
+                        <td style={tdStyle}>
+                          <span
+                            style={{
+                              ...SHARED_STYLES['badge'],
+                              background: meta.bg,
+                              color: meta.color,
+                              border: `1px solid ${meta.border}`,
+                            }}
+                          >
+                            {meta.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <input
+            type="search"
+            value={ledgerQuery}
+            onChange={(e) => setLedgerQuery(e.target.value)}
+            placeholder="Filter ledger by action, actor accountId, decision ID, or summary..."
+            style={SHARED_STYLES['input']}
+          />
+
+          <div style={{ ...SHARED_STYLES['card'], padding: 0, overflowX: 'auto' }}>
+            {filteredLedger.length === 0 ? (
+              <div style={{ padding: '32px', textAlign: 'center', color: THEME.textSecondary }}>
+                No matching audit ledger entries.
+              </div>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                <thead>
+                  <tr
+                    style={{
+                      background: THEME.bgSurfaceElevated,
+                      borderBottom: `1px solid ${THEME.border}`,
+                      textAlign: 'left',
+                    }}
+                  >
+                    <th style={thStyle}>Seq</th>
+                    <th style={thStyle}>Timestamp</th>
+                    <th style={thStyle}>Action</th>
+                    <th style={thStyle}>Actor</th>
+                    <th style={thStyle}>Target</th>
+                    <th style={thStyle}>Summary</th>
+                    <th style={thStyle}>SHA-256 Hash</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredLedger.map((entry) => (
+                    <tr key={entry.id} style={{ borderBottom: `1px solid ${THEME.border}` }}>
+                      <td style={{ ...tdStyle, color: THEME.textMuted }}>#{entry.seq}</td>
+                      <td style={{ ...tdStyle, color: THEME.textSecondary, whiteSpace: 'nowrap' }}>
+                        {formatShortDate(entry.timestamp)}
+                      </td>
+                      <td style={tdStyle}>
+                        <code style={SHARED_STYLES['code']}>{entry.action}</code>
+                      </td>
+                      <td style={{ ...tdStyle, color: THEME.textSecondary }}>{entry.actor}</td>
+                      <td style={tdStyle}>
+                        {entry.decisionId && onOpenDecision ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenDecision(entry.decisionId as string)}
+                            style={{
+                              ...SHARED_STYLES['code'],
+                              cursor: 'pointer',
+                              color: '#A5B4FC',
+                            }}
+                          >
+                            {entry.decisionId}
+                          </button>
+                        ) : (
+                          <span style={{ color: THEME.textSecondary }}>
+                            {entry.decisionId ?? entry.subjectId ?? '—'}
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ ...tdStyle, color: THEME.textPrimary }}>{entry.summary}</td>
+                      <td
+                        style={{ ...tdStyle, fontFamily: 'monospace', color: THEME.textMuted }}
+                        title={`hash: ${entry.hash}\nprevHash: ${entry.prevHash}`}
+                      >
+                        {entry.hash.slice(0, 12)}…
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function StatCard({ title, value, color }: { title: string; value: number; color: string }) {
+function StatTile({
+  label,
+  value,
+  accent,
+}: {
+  readonly label: string;
+  readonly value: number;
+  readonly accent: string;
+}) {
   return (
-    <div style={styles['statCard']}>
-      <div style={{ ...styles['statValue'], color }}>{value}</div>
-      <div style={styles['statTitle']}>{title}</div>
+    <div style={SHARED_STYLES['card']}>
+      <div style={{ fontSize: '24px', fontWeight: 700, color: accent }}>{value}</div>
+      <div style={{ fontSize: '12px', color: THEME.textSecondary, marginTop: '4px' }}>{label}</div>
     </div>
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  container: { background: '#ffffff', borderRadius: '8px', boxShadow: '0 1px 2px rgba(9,30,66,0.1)', overflow: 'hidden' },
-  toolbar: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 24px', borderBottom: '1px solid #dfe1e6' },
-  sectionTitle: { margin: 0, fontSize: '18px', fontWeight: 600, color: '#172b4d' },
-  button: { padding: '8px 16px', background: '#0052cc', color: '#ffffff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px', fontWeight: 500 },
-  statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', padding: '16px 24px', borderBottom: '1px solid #dfe1e6' },
-  statCard: { background: '#f4f5f7', borderRadius: '8px', padding: '16px', textAlign: 'center' },
-  statValue: { fontSize: '32px', fontWeight: 700, lineHeight: 1 },
-  statTitle: { fontSize: '12px', color: '#6b778c', marginTop: '4px' },
-  tableContainer: { overflowX: 'auto' },
-  table: { width: '100%', borderCollapse: 'collapse', fontSize: '13px' },
-  headerRow: { background: '#f4f5f7' },
-  headerCell: { padding: '12px 16px', textAlign: 'left', fontWeight: 600, color: '#42526e', borderBottom: '1px solid #dfe1e6', whiteSpace: 'nowrap' },
-  row: { borderBottom: '1px solid #dfe1e6' },
-  cell: { padding: '12px 16px', color: '#172b4d', verticalAlign: 'top' },
-  code: { fontSize: '12px', background: '#f4f5f7', padding: '2px 6px', borderRadius: '3px' },
-  tagContainer: { display: 'flex', flexWrap: 'wrap', gap: '4px' },
-  tag: { background: '#deebff', color: '#0052cc', padding: '2px 8px', borderRadius: '12px', fontSize: '11px' },
-  decisionTag: { background: '#fff4e6', color: '#b14c00', padding: '2px 8px', borderRadius: '12px', fontSize: '11px' },
-  badge: { display: 'inline-block', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 500, color: '#ffffff' },
-  emptyState: { padding: '48px', textAlign: 'center', color: '#6b778c' },
-  loading: { padding: '48px', textAlign: 'center', color: '#6b778c' },
-  error: { padding: '24px', color: '#de350b', background: '#ffebe6', borderRadius: '8px', margin: '16px' },
+const thStyle: React.CSSProperties = {
+  padding: '10px 14px',
+  fontSize: '11px',
+  fontWeight: 600,
+  color: THEME.textSecondary,
+  textTransform: 'uppercase',
+  letterSpacing: '0.04em',
+};
+
+const tdStyle: React.CSSProperties = {
+  padding: '10px 14px',
+  verticalAlign: 'top',
 };

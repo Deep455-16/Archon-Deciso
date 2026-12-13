@@ -26,6 +26,8 @@ modules:
         - ask-decision
         - ask-ticket
         - ask-whatif
+        - ask-impact
+        - ask-pending
   action:
     - key: ask-search
       name: Search decisions
@@ -71,9 +73,29 @@ modules:
           type: string
           required: true
           description: Decision ID such as DEC-002
+    - key: ask-impact
+      name: Service dependency impact
+      function: askImpact
+      description: Inspect a service or component in the relationship graph to list downstream dependents and governing decisions
+      actionVerb: GET
+      inputs:
+        target:
+          title: Service or component
+          type: string
+          required: true
+          description: Service or component name, e.g. payment-processing-service
+    - key: ask-pending
+      name: List pending approvals
+      function: askPending
+      description: List architectural decision proposals and exception requests awaiting human approval
+      actionVerb: GET
   function:
     - key: askWhatIf
       handler: index.askWhatIf
+    - key: askImpact
+      handler: index.askImpact
+    - key: askPending
+      handler: index.askPending
     - key: archonResolver
       handler: index.handler
     - key: askSearch

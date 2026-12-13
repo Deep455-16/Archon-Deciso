@@ -1,250 +1,528 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { rovo } from '@forge/bridge';
+import { useForge } from '../../hooks/ForgeProvider';
+import {
+  formatShortDate,
+  SHARED_STYLES,
+  statusBadgeStyle,
+  THEME,
+  type UiException,
+} from '../theme/styles';
 
 interface ClassificationResult {
-  verdict: 'CONFIRMED_VIOLATION' | 'POTENTIAL_CONFLICT' | 'ALIGNED' | 'NOT_GOVERNED';
-  decisionId: string;
-  decisionTitle: string;
-  constraintIds: string[];
-  explanation: string;
-  evidence: Array<{ type: string; path: string; snippet: string }>;
+  readonly verdict: 'CONFIRMED_VIOLATION' | 'POTENTIAL_CONFLICT' | 'ALIGNED' | 'NOT_GOVERNED';
+  readonly confidence?: string;
+  readonly decisionId: string;
+  readonly decisionTitle: string;
+  readonly constraintIds: string[];
+  readonly graphPath?: string;
+  readonly activeExceptionId?: string;
+  readonly recommendation?: string;
+  readonly explanation: string;
+  readonly evidence: Array<{ readonly type: string; readonly path: string; readonly snippet: string }>;
 }
 
 interface GateAEvaluation {
-  subjectId: string;
-  subjectType: 'issue' | 'pr' | 'commit';
-  classifications: ClassificationResult[];
-  deterministicChecks: Array<{ ruleId: string; passed: boolean; message: string }>;
-  retrievalResults: Array<{ decisionId: string; score: number; matchedTerms: string[] }>;
-  overallVerdict: 'VIOLATION' | 'CONFLICT' | 'CLEAN';
+  readonly subjectId: string;
+  readonly subjectType: 'issue' | 'pr' | 'commit';
+  readonly overallVerdict: string;
+  readonly effectiveVerdict?: string;
+  readonly confidence?: string;
+  readonly resolvedTargets?: Array<{ readonly nodeId: string; readonly nodeName: string; readonly matchedVia: string }>;
+  readonly changedFiles?: string[];
+  readonly groundedExplanation?: string;
+  readonly requiresHumanAction?: boolean;
+  readonly issueExceptions?: UiException[];
+  readonly classifications: ClassificationResult[];
+  readonly deterministicChecks: Array<{ readonly ruleId: string; readonly passed: boolean; readonly message: string }>;
+  readonly retrievalResults: Array<{ readonly decisionId: string; readonly score: number; readonly matchedTerms: string[] }>;
 }
 
 interface GateAResultsProps {
-  evaluation: unknown;
-  loading: boolean;
-  error: string | null;
-  onReEvaluate: () => void;
+  readonly evaluation: unknown;
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly rovoEnabled: boolean | null;
+  readonly onReEvaluate: () => void;
 }
 
-export function GateAResults({ evaluation, loading, error, onReEvaluate }: GateAResultsProps) {
-  if (loading) {
-    return <div style={styles['loading']}>Evaluating Gate A...</div>;
+export function GateAResults({
+  evaluation,
+  loading,
+  error,
+  rovoEnabled,
+  onReEvaluate,
+}: GateAResultsProps) {
+  const { invoke } = useForge();
+  const [waiverDecisionId, setWaiverDecisionId] = useState<string | null>(null);
+  const [waiverReason, setWaiverReason] = useState('');
+  const [waiverDays, setWaiverDays] = useState(14);
+  const [waiverBusy, setWaiverBusy] = useState(false);
+  const [waiverMessage, setWaiverMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+  const [rovoInfo, setRovoInfo] = useState<string | null>(null);
+
+  if (loading && !evaluation) {
+    return (
+      <div style={{ ...SHARED_STYLES['card'], color: THEME.textSecondary, fontSize: '13px' }}>
+        Running deterministic Gate A analysis...
+      </div>
+    );
   }
 
   if (error) {
     return (
-      <div style={styles['error']}>
-        <p>Error evaluating Gate A: {error}</p>
-        <button onClick={onReEvaluate} style={styles['button']}>Retry</button>
+      <div style={SHARED_STYLES['errorBanner']}>
+        <div style={{ marginBottom: '8px' }}>Error evaluating Gate A: {error}</div>
+        <button type="button" onClick={onReEvaluate} style={SHARED_STYLES['btnSecondary']}>
+          Retry
+        </button>
       </div>
     );
   }
 
   if (!evaluation) {
-    return <div style={styles['emptyState']}>No evaluation available. Click Re-evaluate to run Gate A.</div>;
+    return (
+      <div style={{ ...SHARED_STYLES['card'], color: THEME.textSecondary, fontSize: '13px' }}>
+        No evaluation available. Click Re-evaluate to run Gate A.
+      </div>
+    );
   }
 
   const evalResult = evaluation as GateAEvaluation;
+  const classifications = evalResult.classifications ?? [];
+  const rawVerdict = evalResult.overallVerdict;
+  const effectiveVerdict = evalResult.effectiveVerdict ?? rawVerdict;
+  const violationsCount = classifications.filter((c) => c.verdict === 'CONFIRMED_VIOLATION').length;
+  const conflictsCount = classifications.filter((c) => c.verdict === 'POTENTIAL_CONFLICT').length;
+  const alignedCount = classifications.filter((c) => c.verdict === 'ALIGNED').length;
+
+  const handleRequestWaiver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!waiverDecisionId) return;
+    if (waiverReason.trim().length < 5) {
+      setWaiverMessage({ kind: 'error', text: 'Provide a clear waiver justification (min 5 chars).' });
+      return;
+    }
+    setWaiverBusy(true);
+    setWaiverMessage(null);
+    try {
+      await invoke('requestException', {
+        decisionId: waiverDecisionId,
+        subjectId: evalResult.subjectId,
+        reason: waiverReason.trim(),
+        requestedDays: waiverDays,
+      });
+      setWaiverMessage({
+        kind: 'success',
+        text: `Time-boxed exception requested for ${waiverDecisionId} (${waiverDays}d). An authorized approver must approve it in Governance.`,
+      });
+      setWaiverDecisionId(null);
+      setWaiverReason('');
+      onReEvaluate();
+    } catch (err) {
+      setWaiverMessage({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to request exception.',
+      });
+    } finally {
+      setWaiverBusy(false);
+    }
+  };
+
+  const handleAskRovo = async () => {
+    setRovoInfo(null);
+    const prompt = `Explain why Jira issue ${evalResult.subjectId} received Gate A verdict ${effectiveVerdict} (raw: ${rawVerdict}), summarize downstream service impact, and recommend next steps citing decision IDs.`;
+    try {
+      const enabled = rovoEnabled ?? (await rovo.isEnabled().catch(() => false));
+      if (!enabled) {
+        setRovoInfo(
+          'Atlassian Rovo Chat is not active on this site; deterministic Gate A explanation is shown above.',
+        );
+        return;
+      }
+      await rovo.open({
+        type: 'forge',
+        agentKey: 'archon-deciso-rovo',
+        agentName: 'Archon-Deciso Agent',
+        prompt,
+      });
+    } catch (err) {
+      setRovoInfo(err instanceof Error ? err.message : 'Could not open Rovo Chat.');
+    }
+  };
 
   return (
-    <div style={styles['container']}>
-      <div style={styles['toolbar']}>
-        <div>
-          <h2 style={styles['sectionTitle']}>Gate A: Change Gate Results</h2>
-          <div style={styles['overallVerdict']}>
-            Overall: <span style={{ ...styles['verdictBadge'], ...getVerdictStyle(evalResult.overallVerdict) }}>{evalResult.overallVerdict}</span>
-          </div>
-        </div>
-        <button onClick={onReEvaluate} style={styles['button']} disabled={loading}>
-          {loading ? 'Re-evaluating...' : 'Re-evaluate'}
-        </button>
-      </div>
-
-      <div style={styles['summaryGrid']}>
-        <SummaryCard title="Total Classifications" value={(evalResult.classifications ?? []).length} color="#172b4d" />
-        <SummaryCard title="Violations" value={(evalResult.classifications ?? []).filter(c => c.verdict === 'CONFIRMED_VIOLATION').length} color="#de350b" />
-        <SummaryCard title="Conflicts" value={(evalResult.classifications ?? []).filter(c => c.verdict === 'POTENTIAL_CONFLICT').length} color="#ff8b00" />
-        <SummaryCard title="Aligned" value={(evalResult.classifications ?? []).filter(c => c.verdict === 'ALIGNED').length} color="#00875a" />
-        <SummaryCard title="Not Governed" value={(evalResult.classifications ?? []).filter(c => c.verdict === 'NOT_GOVERNED').length} color="#6b778c" />
-        <SummaryCard title="Deterministic Checks" value={`${(evalResult.deterministicChecks ?? []).filter(c => c.passed).length} / ${(evalResult.deterministicChecks ?? []).length}`} color="#0052cc" />
-      </div>
-
-      {(evalResult.classifications ?? []).length > 0 && (
-        <div style={styles['section']}>
-          <h3 style={styles['sectionTitle']}>Classifications</h3>
-          <div style={styles['list']}>
-            {(evalResult.classifications ?? []).map((c, i) => (
-              <ClassificationCard key={i} classification={c} index={i} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {(evalResult.deterministicChecks ?? []).length > 0 && (
-        <div style={styles['section']}>
-          <h3 style={styles['sectionTitle']}>Deterministic Checks</h3>
-          <div style={styles['checkList']}>
-            {(evalResult.deterministicChecks ?? []).map((check, i) => (
-              <div key={i} style={styles['checkItem']}>
-                <span style={{ ...styles['checkIcon'], ...(check.passed ? styles['checkPass'] : styles['checkFail']) }}>
-                  {check.passed ? '✓' : '✗'}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {/* Verdict Card */}
+      <div style={SHARED_STYLES['card']}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '14px', fontWeight: 600, color: THEME.textPrimary }}>
+              Gate A: Change Impact Verdict
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+              <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(effectiveVerdict) }}>
+                Effective: {effectiveVerdict}
+              </span>
+              {effectiveVerdict !== rawVerdict && (
+                <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(rawVerdict) }}>
+                  Raw: {rawVerdict} (Waived)
                 </span>
-                <div style={styles['checkContent']}>
-                  <code style={styles['checkRule']}>{check.ruleId}</code>
-                  <span>{check.message}</span>
-                </div>
-              </div>
-            ))}
+              )}
+              {evalResult.confidence && (
+                <span style={{ fontSize: '12px', color: THEME.textSecondary }}>
+                  Confidence: <strong style={{ color: THEME.textPrimary }}>{evalResult.confidence}</strong>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={handleAskRovo}
+              style={{
+                ...SHARED_STYLES['btnSecondary'],
+                borderColor: THEME.borderAccent,
+                color: '#C7D2FE',
+              }}
+            >
+              Ask Rovo About Issue ↗
+            </button>
+            <button
+              type="button"
+              onClick={onReEvaluate}
+              disabled={loading}
+              style={SHARED_STYLES['btnPrimary']}
+            >
+              {loading ? 'Evaluating...' : 'Re-evaluate'}
+            </button>
           </div>
         </div>
-      )}
 
-      {(evalResult.retrievalResults ?? []).length > 0 && (
-        <div style={styles['section']}>
-          <h3 style={styles['sectionTitle']}>Retrieval Results (BM25)</h3>
-          <div style={styles['retrievalList']}>
-            {(evalResult.retrievalResults ?? []).map((r, i) => (
-              <div key={i} style={styles['retrievalItem']}>
-                <code style={styles['retrievalDecision']}>{r.decisionId}</code>
-                <span style={styles['retrievalScore']}>Score: {r.score.toFixed(3)}</span>
-                <span style={styles['retrievalTerms']}>Matched: {r.matchedTerms.join(', ')}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+        {evalResult.groundedExplanation && (
+          <p
+            style={{
+              margin: '12px 0 0',
+              fontSize: '13px',
+              color: THEME.textSecondary,
+              lineHeight: 1.5,
+              padding: '10px 12px',
+              borderRadius: '8px',
+              background: THEME.bgInput,
+              border: `1px solid ${THEME.border}`,
+            }}
+          >
+            {evalResult.groundedExplanation}
+          </p>
+        )}
 
-function ClassificationCard({ classification, index }: { classification: ClassificationResult; index: number }) {
-  const [expanded, setExpanded] = React.useState(false);
-
-  return (
-    <div style={{ ...styles['card'], ...getCardStyle(classification.verdict) }}>
-      <div style={styles['cardHeader']} onClick={() => setExpanded(!expanded)}>
-        <div style={styles['cardMain']}>
-          <div style={styles['cardTitleRow']}>
-            <span style={styles['index']}>#{index + 1}</span>
-            <code style={styles['decisionId']}>{classification.decisionId}</code>
-            <span style={styles['decisionTitle']}>{classification.decisionTitle}</span>
-            <span style={{ ...styles['verdictBadge'], ...getVerdictStyle(classification.verdict) }}>
-              {classification.verdict}
+        {/* Resolved Targets */}
+        {(evalResult.resolvedTargets ?? []).length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px' }}>
+            <span style={{ fontSize: '11px', color: THEME.textMuted, alignSelf: 'center' }}>
+              Matched Graph Targets:
             </span>
+            {(evalResult.resolvedTargets ?? []).map((t) => (
+              <span key={t.nodeId} style={SHARED_STYLES['code']}>
+                {t.nodeName} ({t.matchedVia})
+              </span>
+            ))}
           </div>
-          <div style={styles['cardExplanation']}>{classification.explanation}</div>
+        )}
+
+        {/* Compact Summary Row */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+            gap: '8px',
+            marginTop: '12px',
+          }}
+        >
+          <MiniStat label="Findings" value={classifications.length} color={THEME.textPrimary} />
+          <MiniStat label="Violations" value={violationsCount} color={THEME.red} />
+          <MiniStat label="Conflicts" value={conflictsCount} color={THEME.amber} />
+          <MiniStat label="Aligned" value={alignedCount} color={THEME.emerald} />
         </div>
-        <span style={styles['expandIcon']}>{expanded ? '▼' : '▶'}</span>
       </div>
 
-      {expanded && (
-        <div style={styles['cardDetails']}>
-          {classification.constraintIds.length > 0 && (
-            <div style={styles['detailSection']}>
-              <div style={styles['detailLabel']}>Constraint IDs:</div>
-              <div style={styles['constraintList']}>
-                {classification.constraintIds.map((id, i) => (
-                  <code key={i} style={styles['constraintTag']}>{id}</code>
-                ))}
+      {rovoInfo && (
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: '8px',
+            background: THEME.accentSoft,
+            border: `1px solid ${THEME.borderAccent}`,
+            color: '#E0E7FF',
+            fontSize: '12px',
+          }}
+        >
+          {rovoInfo}
+        </div>
+      )}
+
+      {waiverMessage && (
+        <div
+          role="status"
+          style={
+            waiverMessage.kind === 'error'
+              ? SHARED_STYLES['errorBanner']
+              : SHARED_STYLES['successBanner']
+          }
+        >
+          {waiverMessage.text}
+        </div>
+      )}
+
+      {/* Detailed Findings */}
+      {classifications.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {classifications.map((c, idx) => (
+            <div
+              key={`${c.decisionId}-${idx}`}
+              style={{
+                ...SHARED_STYLES['card'],
+                borderColor:
+                  c.verdict === 'CONFIRMED_VIOLATION'
+                    ? 'rgba(239, 68, 68, 0.38)'
+                    : c.verdict === 'POTENTIAL_CONFLICT'
+                      ? 'rgba(245, 158, 11, 0.38)'
+                      : THEME.border,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginBottom: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(c.verdict) }}>
+                    {c.verdict}
+                  </span>
+                  <code style={SHARED_STYLES['code']}>{c.decisionId}</code>
+                  <span style={{ fontSize: '13px', fontWeight: 600, color: THEME.textPrimary }}>
+                    {c.decisionTitle}
+                  </span>
+                </div>
+                {(c.verdict === 'CONFIRMED_VIOLATION' || c.verdict === 'POTENTIAL_CONFLICT') &&
+                  !c.activeExceptionId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWaiverDecisionId(
+                          waiverDecisionId === c.decisionId ? null : c.decisionId,
+                        );
+                        setWaiverMessage(null);
+                      }}
+                      style={SHARED_STYLES['btnSecondary']}
+                    >
+                      Request Waiver
+                    </button>
+                  )}
               </div>
-            </div>
-          )}
-          {classification.evidence.length > 0 && (
-            <div style={styles['detailSection']}>
-              <div style={styles['detailLabel']}>Evidence:</div>
-              <div style={styles['evidenceList']}>
-                {classification.evidence.map((e, i) => (
-                  <div key={i} style={styles['evidenceItem']}>
-                    <span style={styles['evidenceType']}>{e.type}</span>
-                    <code style={styles['evidencePath']}>{e.path}</code>
-                    <div style={styles['evidenceSnippet']}>{e.snippet}</div>
+
+              {c.graphPath && (
+                <div style={{ marginBottom: '8px' }}>
+                  <div style={{ fontSize: '11px', color: THEME.textMuted, marginBottom: '3px' }}>
+                    Transitive Graph Path
                   </div>
-                ))}
-              </div>
+                  <div
+                    style={{
+                      ...SHARED_STYLES['code'],
+                      display: 'block',
+                      padding: '6px 9px',
+                      color: '#67E8F9',
+                    }}
+                  >
+                    {c.graphPath}
+                  </div>
+                </div>
+              )}
+
+              <p style={{ margin: '0 0 8px', fontSize: '13px', color: THEME.textPrimary, lineHeight: 1.45 }}>
+                {c.explanation}
+              </p>
+
+              {c.recommendation && (
+                <div style={{ fontSize: '12px', color: THEME.emerald, marginBottom: '8px' }}>
+                  Recommendation: {c.recommendation}
+                </div>
+              )}
+
+              {(c.evidence ?? []).length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  {c.evidence.map((ev, eIdx) => (
+                    <div
+                      key={eIdx}
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: '6px',
+                        background: THEME.bgInput,
+                        border: `1px solid ${THEME.border}`,
+                        fontSize: '12px',
+                        color: THEME.textSecondary,
+                      }}
+                    >
+                      <strong style={{ color: '#A5B4FC' }}>{ev.type}</strong> ·{' '}
+                      <code style={SHARED_STYLES['code']}>{ev.path}</code>
+                      <div style={{ marginTop: '3px', color: THEME.textPrimary }}>{ev.snippet}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Inline Waiver Request Form */}
+              {waiverDecisionId === c.decisionId && (
+                <form
+                  onSubmit={handleRequestWaiver}
+                  style={{
+                    marginTop: '10px',
+                    padding: '10px',
+                    borderRadius: '8px',
+                    background: THEME.bgInput,
+                    border: `1px solid ${THEME.borderAccent}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textPrimary }}>
+                    Request Time-Boxed Exception for {c.decisionId}
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={waiverReason}
+                    onChange={(e) => setWaiverReason(e.target.value)}
+                    placeholder="Justification & scheduled remediation plan..."
+                    style={SHARED_STYLES['input']}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <select
+                      value={waiverDays}
+                      onChange={(e) => setWaiverDays(Number(e.target.value))}
+                      style={{ ...SHARED_STYLES['select'], width: 'auto' }}
+                    >
+                      <option value={7}>7 days</option>
+                      <option value={14}>14 days</option>
+                      <option value={30}>30 days</option>
+                    </select>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setWaiverDecisionId(null)}
+                        style={SHARED_STYLES['btnSecondary']}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={waiverBusy}
+                        style={SHARED_STYLES['btnPrimary']}
+                      >
+                        {waiverBusy ? 'Submitting...' : 'Submit Request'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
             </div>
-          )}
+          ))}
+        </div>
+      )}
+
+      {/* Exceptions Tied to Issue */}
+      {(evalResult.issueExceptions ?? []).length > 0 && (
+        <div style={SHARED_STYLES['card']}>
+          <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textSecondary, marginBottom: '8px' }}>
+            Exceptions Linked to {evalResult.subjectId}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {(evalResult.issueExceptions ?? []).map((ex) => (
+              <div
+                key={ex.id}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '7px',
+                  background: THEME.bgInput,
+                  border: `1px solid ${THEME.border}`,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '12px',
+                }}
+              >
+                <div>
+                  <code style={SHARED_STYLES['code']}>{ex.id}</code>{' '}
+                  <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(ex.status) }}>
+                    {ex.status}
+                  </span>{' '}
+                  <span style={{ color: THEME.textPrimary }}>{ex.reason}</span>
+                </div>
+                <span style={{ color: THEME.textMuted }}>Expires {formatShortDate(ex.expiresAt)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Graveyard Warnings */}
+      {(evalResult.retrievalResults ?? []).length > 0 && (
+        <div style={SHARED_STYLES['card']}>
+          <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textSecondary, marginBottom: '6px' }}>
+            Related Superseded / Rejected Decisions (Graveyard Memory)
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {evalResult.retrievalResults.map((r, i) => (
+              <div key={i} style={{ fontSize: '12px', color: THEME.textSecondary }}>
+                <code style={SHARED_STYLES['code']}>{r.decisionId}</code>{' '}
+                {r.matchedTerms.join(' · ')}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-function SummaryCard({ title, value, color }: { title: string; value: number | string; color: string }) {
+function MiniStat({
+  label,
+  value,
+  color,
+}: {
+  readonly label: string;
+  readonly value: number;
+  readonly color: string;
+}) {
   return (
-    <div style={styles['summaryCard']}>
-      <div style={{ ...styles['summaryValue'], color }}>{value}</div>
-      <div style={styles['summaryTitle']}>{title}</div>
+    <div
+      style={{
+        padding: '8px 10px',
+        borderRadius: '8px',
+        background: THEME.bgInput,
+        border: `1px solid ${THEME.border}`,
+        textAlign: 'center',
+      }}
+    >
+      <div style={{ fontSize: '18px', fontWeight: 700, color }}>{value}</div>
+      <div style={{ fontSize: '11px', color: THEME.textMuted }}>{label}</div>
     </div>
   );
 }
-
-function getVerdictStyle(verdict: string): React.CSSProperties {
-  const styles: Record<string, React.CSSProperties> = {
-    VIOLATION: { background: '#ffebe6', color: '#de350b' },
-    CONFLICT: { background: '#fff4e6', color: '#b14c00' },
-    CLEAN: { background: '#e3fcef', color: '#006644' },
-    CONFIRMED_VIOLATION: { background: '#ffebe6', color: '#de350b' },
-    POTENTIAL_CONFLICT: { background: '#fff4e6', color: '#b14c00' },
-    ALIGNED: { background: '#e3fcef', color: '#006644' },
-    NOT_GOVERNED: { background: '#f4f5f7', color: '#6b778c' },
-  };
-  return styles[verdict] || { background: '#f4f5f7', color: '#42526e' };
-}
-
-function getCardStyle(verdict: string): React.CSSProperties {
-  const styles: Record<string, React.CSSProperties> = {
-    CONFIRMED_VIOLATION: { borderColor: '#ff8f73', background: '#fffafa' },
-    POTENTIAL_CONFLICT: { borderColor: '#ffbd69', background: '#fffaf0' },
-    ALIGNED: { borderColor: '#57d9a3', background: '#f0fff8' },
-    NOT_GOVERNED: { borderColor: '#dfe1e6', background: '#fafafa' },
-  };
-  return styles[verdict] || { borderColor: '#dfe1e6', background: '#fafafa' };
-}
-
-const styles: Record<string, React.CSSProperties> = {
-  container: { background: '#ffffff', borderRadius: '8px', boxShadow: '0 1px 2px rgba(9,30,66,0.1)', overflow: 'hidden' },
-  toolbar: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 24px', borderBottom: '1px solid #dfe1e6', flexWrap: 'wrap', gap: '12px' },
-  sectionTitle: { margin: '0 0 4px 0', fontSize: '18px', fontWeight: 600, color: '#172b4d' },
-  overallVerdict: { fontSize: '13px', color: '#42526e' },
-  verdictBadge: { padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 500 },
-  button: { padding: '8px 16px', background: '#0052cc', color: '#ffffff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '14px', fontWeight: 500 },
-  summaryGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', padding: '16px 24px', borderBottom: '1px solid #dfe1e6' },
-  summaryCard: { background: '#f4f5f7', borderRadius: '8px', padding: '16px', textAlign: 'center' },
-  summaryValue: { fontSize: '28px', fontWeight: 700, lineHeight: 1 },
-  summaryTitle: { fontSize: '11px', color: '#6b778c', marginTop: '4px' },
-  section: { padding: '16px 24px', borderBottom: '1px solid #dfe1e6' },
-  list: { display: 'flex', flexDirection: 'column', gap: '12px' },
-  card: { border: '1px solid', borderRadius: '8px', overflow: 'hidden', background: '#fafafa' },
-  cardHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', padding: '16px', cursor: 'pointer' },
-  cardMain: { flex: 1 },
-  cardTitleRow: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' },
-  index: { fontSize: '12px', color: '#6b778c', fontWeight: 500 },
-  decisionId: { fontSize: '13px', fontWeight: 600, color: '#172b4d', background: '#f4f5f7', padding: '2px 8px', borderRadius: '4px' },
-  decisionTitle: { fontSize: '13px', color: '#42526e', fontWeight: 500 },
-  cardExplanation: { fontSize: '12px', color: '#42526e', lineHeight: 1.5 },
-  expandIcon: { color: '#6b778c', fontSize: '12px' },
-  cardDetails: { padding: '0 16px 16px', borderTop: '1px solid #dfe1e6' },
-  detailSection: { marginBottom: '16px' },
-  detailLabel: { fontSize: '11px', fontWeight: 600, color: '#6b778c', textTransform: 'uppercase', marginBottom: '8px' },
-  constraintList: { display: 'flex', flexWrap: 'wrap', gap: '6px' },
-  constraintTag: { background: '#deebff', color: '#0052cc', padding: '2px 8px', borderRadius: '12px', fontSize: '11px' },
-  evidenceList: { display: 'flex', flexDirection: 'column', gap: '8px' },
-  evidenceItem: { background: '#ffffff', border: '1px solid #dfe1e6', borderRadius: '6px', padding: '8px' },
-  evidenceType: { display: 'inline-block', background: '#f4f5f7', padding: '1px 6px', borderRadius: '3px', fontSize: '10px', color: '#6b778c', marginBottom: '4px' },
-  evidencePath: { display: 'block', fontSize: '11px', color: '#172b4d', marginBottom: '4px' },
-  evidenceSnippet: { fontSize: '11px', color: '#42526e', fontFamily: 'monospace', background: '#fafafa', padding: '4px 8px', borderRadius: '3px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
-  checkList: { display: 'flex', flexDirection: 'column', gap: '8px' },
-  checkItem: { display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '12px', background: '#fafafa', borderRadius: '6px', border: '1px solid #dfe1e6' },
-  checkIcon: { width: '20px', height: '20px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 600, flexShrink: 0 },
-  checkPass: { background: '#e3fcef', color: '#006644' },
-  checkFail: { background: '#ffebe6', color: '#de350b' },
-  checkContent: { display: 'flex', flexDirection: 'column', gap: '2px' },
-  checkRule: { fontSize: '12px', color: '#0052cc', background: '#deebff', padding: '1px 6px', borderRadius: '3px', width: 'fit-content' },
-  retrievalList: { display: 'flex', flexDirection: 'column', gap: '8px' },
-  retrievalItem: { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', background: '#fafafa', borderRadius: '6px', border: '1px solid #dfe1e6' },
-  retrievalDecision: { fontSize: '13px', fontWeight: 600, color: '#172b4d' },
-  retrievalScore: { fontSize: '12px', color: '#0052cc', fontWeight: 500 },
-  retrievalTerms: { fontSize: '12px', color: '#6b778c' },
-  loading: { padding: '48px', textAlign: 'center', color: '#6b778c' },
-  error: { padding: '24px', color: '#de350b', background: '#ffebe6', borderRadius: '8px', margin: '16px' },
-  emptyState: { padding: '24px', textAlign: 'center', color: '#6b778c' },
-};

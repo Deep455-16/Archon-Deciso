@@ -1,122 +1,170 @@
 import React from 'react';
+import { SHARED_STYLES, statusBadgeStyle, THEME } from '../theme/styles';
 
 interface IssueContextProps {
-  context: unknown;
-  loading: boolean;
-  error: string | null;
+  readonly context: unknown;
+  readonly loading: boolean;
+  readonly error: string | null;
+}
+
+interface ParsedIssueContext {
+  readonly issueKey: string;
+  readonly summary: string;
+  readonly description?: string;
+  readonly issueType: string;
+  readonly status: string;
+  readonly assignee: string;
+  readonly labels?: string[];
+  readonly components?: string[];
+  readonly changedFiles?: string[];
+  readonly linkedPRs?: string[];
 }
 
 export function IssueContext({ context, loading, error }: IssueContextProps) {
-  if (loading) {
-    return <div style={styles['loading']}>Loading issue context...</div>;
+  if (loading && !context) {
+    return (
+      <div style={{ ...SHARED_STYLES['card'], color: THEME.textSecondary, fontSize: '13px' }}>
+        Loading Jira issue context...
+      </div>
+    );
   }
 
   if (error) {
     return (
-      <div style={styles['error']}>
-        <p>Error loading issue context: {error}</p>
+      <div style={SHARED_STYLES['errorBanner']}>
+        Error loading issue context: {error}
       </div>
     );
   }
 
   if (!context) {
-    return <div style={styles['emptyState']}>No issue context available</div>;
+    return (
+      <div style={{ ...SHARED_STYLES['card'], color: THEME.textMuted, fontSize: '13px' }}>
+        No issue context available.
+      </div>
+    );
   }
 
-  const ctx = context as {
-    issueKey: string;
-    summary: string;
-    description: string;
-    issueType: string;
-    status: string;
-    assignee: string;
-    labels: string[];
-    components: string[];
-    changedFiles: string[];
-    linkedPRs: string[];
-  };
+  const ctx = context as ParsedIssueContext;
 
   return (
-    <div style={styles['container']}>
-      <h3 style={styles['sectionTitle']}>Issue Context</h3>
-      <div style={styles['grid']}>
-        <div style={styles['field']}>
-          <label style={styles['label']}>Summary</label>
-          <div style={styles['value']}>{ctx.summary}</div>
+    <div style={SHARED_STYLES['card']}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          gap: '12px',
+          marginBottom: '12px',
+        }}
+      >
+        <div>
+          <div style={{ fontSize: '11px', fontWeight: 600, color: THEME.textMuted, textTransform: 'uppercase' }}>
+            Operational Issue Context
+          </div>
+          <h3 style={{ margin: '4px 0 0', fontSize: '14px', fontWeight: 600, color: THEME.textPrimary }}>
+            {ctx.summary}
+          </h3>
         </div>
-        <div style={styles['field']}>
-          <label style={styles['label']}>Type</label>
-          <div style={styles['value']}><span style={styles['badge']}>{ctx.issueType}</span></div>
+        <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+          <span
+            style={{
+              ...SHARED_STYLES['badge'],
+              background: THEME.accentSoft,
+              color: '#C7D2FE',
+              border: `1px solid ${THEME.borderAccent}`,
+            }}
+          >
+            {ctx.issueType}
+          </span>
+          <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(ctx.status) }}>
+            {ctx.status}
+          </span>
         </div>
-        <div style={styles['field']}>
-          <label style={styles['label']}>Status</label>
-          <div style={styles['value']}><span style={styles['badge']}>{ctx.status}</span></div>
-        </div>
-        <div style={styles['field']}>
-          <label style={styles['label']}>Assignee</label>
-          <div style={styles['value']}>{ctx.assignee}</div>
-        </div>
-        <div style={styles['field']}>
-          <label style={styles['label']}>Labels</label>
-          <div style={styles['value']}>
-            {(ctx.labels ?? []).length > 0 ? (
-              (ctx.labels ?? []).map(l => <span key={l} style={styles['tag']}>{l}</span>)
-            ) : (
-              <span style={styles['muted']}>—</span>
-            )}
+      </div>
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+          gap: '10px',
+          paddingTop: '10px',
+          borderTop: `1px solid ${THEME.border}`,
+        }}
+      >
+        <div>
+          <div style={labelStyle}>Assignee</div>
+          <div style={{ fontSize: '12px', color: THEME.textPrimary, marginTop: '3px' }}>
+            {ctx.assignee || 'Unassigned'}
           </div>
         </div>
-        <div style={styles['field']}>
-          <label style={styles['label']}>Components</label>
-          <div style={styles['value']}>
+
+        <div>
+          <div style={labelStyle}>Components</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '3px' }}>
             {(ctx.components ?? []).length > 0 ? (
-              (ctx.components ?? []).map(c => <span key={c} style={styles['tag']}>{c}</span>)
+              (ctx.components ?? []).map((c) => (
+                <span key={c} style={SHARED_STYLES['code']}>
+                  {c}
+                </span>
+              ))
             ) : (
-              <span style={styles['muted']}>—</span>
+              <span style={{ fontSize: '12px', color: THEME.textMuted }}>—</span>
             )}
           </div>
         </div>
-        <div style={styles['fieldFull']}>
-          <label style={styles['label']}>Changed Files</label>
-          <div style={styles['value']}>
-            {(ctx.changedFiles ?? []).length > 0 ? (
-              <ul style={styles['fileList']}>
-                {(ctx.changedFiles ?? []).map(f => <li key={f} style={styles['fileItem']}><code>{f}</code></li>)}
-              </ul>
+
+        <div>
+          <div style={labelStyle}>Labels</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '3px' }}>
+            {(ctx.labels ?? []).length > 0 ? (
+              (ctx.labels ?? []).map((l) => (
+                <span key={l} style={SHARED_STYLES['code']}>
+                  {l}
+                </span>
+              ))
             ) : (
-              <span style={styles['muted']}>No changed files detected</span>
+              <span style={{ fontSize: '12px', color: THEME.textMuted }}>—</span>
             )}
           </div>
         </div>
-        <div style={styles['fieldFull']}>
-          <label style={styles['label']}>Linked PRs</label>
-          <div style={styles['value']}>
+
+        <div>
+          <div style={labelStyle}>Linked PRs</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '3px' }}>
             {(ctx.linkedPRs ?? []).length > 0 ? (
-              (ctx.linkedPRs ?? []).map(p => <span key={p} style={styles['tag']}>{p}</span>)
+              (ctx.linkedPRs ?? []).map((p) => (
+                <span key={p} style={SHARED_STYLES['code']}>
+                  {p}
+                </span>
+              ))
             ) : (
-              <span style={styles['muted']}>—</span>
+              <span style={{ fontSize: '12px', color: THEME.textMuted }}>—</span>
             )}
           </div>
         </div>
       </div>
+
+      {(ctx.changedFiles ?? []).length > 0 && (
+        <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: `1px solid ${THEME.border}` }}>
+          <div style={labelStyle}>Changed Files</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
+            {(ctx.changedFiles ?? []).map((f) => (
+              <code key={f} style={SHARED_STYLES['code']}>
+                {f}
+              </code>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  container: { background: '#ffffff', borderRadius: '8px', boxShadow: '0 1px 2px rgba(9,30,66,0.1)', overflow: 'hidden', marginBottom: '16px' },
-  sectionTitle: { margin: 0, padding: '12px 16px', fontSize: '14px', fontWeight: 600, color: '#172b4d', borderBottom: '1px solid #dfe1e6', background: '#fafafa' },
-  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '16px', padding: '16px' },
-  field: { display: 'flex', flexDirection: 'column', gap: '4px' },
-  fieldFull: { gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: '4px' },
-  label: { fontSize: '11px', fontWeight: 600, color: '#6b778c', textTransform: 'uppercase', letterSpacing: '0.5px' },
-  value: { fontSize: '13px', color: '#172b4d' },
-  badge: { display: 'inline-block', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 500, background: '#deebff', color: '#0052cc' },
-  tag: { display: 'inline-block', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', background: '#f4f5f7', color: '#42526e', marginRight: '4px', marginBottom: '4px' },
-  muted: { color: '#6b778c', fontStyle: 'italic' },
-  fileList: { margin: 0, paddingLeft: '20px', listStyle: 'none' },
-  fileItem: { marginBottom: '4px', fontSize: '12px' },
-  loading: { padding: '24px', textAlign: 'center', color: '#6b778c' },
-  error: { padding: '16px', color: '#de350b', background: '#ffebe6', borderRadius: '8px', margin: '16px' },
-  emptyState: { padding: '24px', textAlign: 'center', color: '#6b778c' },
+const labelStyle: React.CSSProperties = {
+  fontSize: '10px',
+  fontWeight: 600,
+  color: THEME.textMuted,
+  textTransform: 'uppercase',
+  letterSpacing: '0.04em',
 };

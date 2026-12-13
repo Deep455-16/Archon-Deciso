@@ -6,8 +6,11 @@ import {
 } from '../audit/ledger.js';
 import { evaluateGateA } from '../classify/gate-a.js';
 import {
+  approveExceptionRequest,
+  createExceptionRequest,
   createHumanVerdictOverride,
   createTimeBoxedException,
+  rejectExceptionRequest,
   sweepExpiredExceptions,
 } from '../governance/exceptions.js';
 import {
@@ -18,6 +21,7 @@ import {
   deriveRequiredTierAndQuorum,
   isAuthorizedDecisionReviewer,
   raiseObjection,
+  rejectDecisionProposal,
   resolveObjection,
 } from '../governance/lifecycle.js';
 import { RelationshipGraph } from '../graph/relationship-graph.js';
@@ -34,10 +38,12 @@ import type {
   GateBEvaluationResult,
   GraphEdge,
   GraphNode,
+  GraphPath,
   PrincipalRecord,
   SubjectVerdictOverride,
   WhatIfSimulationResult,
 } from '../model/types.js';
+import { searchDecisionsBM25 } from '../retrieval/bm25.js';
 import { createSampleDataset, type SampleDatasetBundle } from '../sample/sample-dataset.js';
 import { detectDecisionDrift, queryDecisionsAsOf } from '../temporal/as-of.js';
 import { simulateWhatIf } from '../whatif/simulate.js';
@@ -121,15 +127,70 @@ export class GovernanceEngineStore {
     if (existing?.kind === 'team') {
       throw new Error(`Principal "${cleanId}" is already registered as a team.`);
     }
+    const cleanDisplay = displayName.trim();
+    const resolvedDisplay =
+      cleanDisplay && cleanDisplay !== cleanId
+        ? cleanDisplay
+        : existing?.displayName ?? cleanId;
     const principal: PrincipalRecord = {
       ...existing,
       id: cleanId,
-      displayName: displayName.trim() || cleanId,
+      displayName: resolvedDisplay,
       kind: 'human',
       active: true,
     };
     this.principals.set(cleanId, principal);
     return principal;
+  }
+
+  public nextDecisionId(): string {
+    let maxNum = 0;
+    for (const d of this.decisions.values()) {
+      const m = d.id.match(/^DEC-(\d+)$/i);
+      if (m?.[1]) {
+        const n = Number.parseInt(m[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+    return `DEC-${String(maxNum + 1).padStart(3, '0')}`;
+  }
+
+  public ensureServiceNode(rawService: string, ownerId?: string): GraphNode {
+    const clean = rawService.trim();
+    if (!clean) throw new Error('Service name cannot be empty.');
+    const lower = clean.toLowerCase();
+
+    const byId = this.graph.getNode(clean);
+    if (byId) return byId;
+
+    for (const node of this.graph.listNodes()) {
+      if (node.type === 'decision') continue;
+      if (
+        node.id.toLowerCase() === lower ||
+        node.name.toLowerCase() === lower ||
+        node.aliases.some((a) => a.toLowerCase() === lower)
+      ) {
+        return node;
+      }
+    }
+
+    const slug = lower
+      .replace(/^svc:/, '')
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
+    const displayName = clean.replace(/^svc:/i, '');
+    const newNode: GraphNode = {
+      id: `svc:${slug || 'service'}`,
+      type: 'service',
+      name: displayName,
+      aliases: [...new Set([displayName, displayName.replace(/[-_]+/g, ' ')])],
+      ...(ownerId ? { owners: [ownerId] } : {}),
+      production: true,
+      isSample: false,
+    };
+    this.graph.upsertNode(newNode);
+    return newNode;
   }
 
   public listDecisions(): readonly DecisionRecord[] {
@@ -553,10 +614,11 @@ export class GovernanceEngineStore {
 
     // Attach governed_by edges for entity matchers declared on the ratified decision
     for (const aff of ratified.affects) {
-      if (aff.type === 'entity' && !aff.negate && this.graph.getNode(aff.pattern)) {
+      if (aff.type === 'entity' && !aff.negate) {
+        const targetNode = this.ensureServiceNode(aff.pattern, ratified.owner);
         this.graph.upsertEdge({
-          id: `${aff.pattern}|governed_by|${ratified.id}`,
-          from: aff.pattern,
+          id: `${targetNode.id}|governed_by|${ratified.id}`,
+          from: targetNode.id,
           type: 'governed_by',
           to: ratified.id,
           propagation: 'both',
@@ -1067,7 +1129,7 @@ export class GovernanceEngineStore {
   }
 
   /**
-   * Simulate what-if scenario
+   * Simulate what-if scenario (non-mutating evaluation on current open subjects + custom summary)
    */
   public async simulateWhatIf(proposal: {
     decisionId: string;
@@ -1076,15 +1138,44 @@ export class GovernanceEngineStore {
   }): Promise<WhatIfSimulationResult> {
     const nowIso = new Date().toISOString();
     const actorId = 'system:what-if-simulation';
+    const existing = this.decisions.get(proposal.decisionId);
+    if (!existing) {
+      throw new Error(`Target decision "${proposal.decisionId}" not found for what-if simulation.`);
+    }
 
     let operation: 'supersede' | 'modify' | 'archive' = 'modify';
-    if (proposal.action === 'introduce') operation = 'modify';
-    else if (proposal.action === 'remove') operation = 'archive';
-    else operation = 'modify';
+    let hypotheticalDecision: DecisionRecord | undefined;
+
+    if (proposal.action === 'remove') {
+      operation = 'archive';
+    } else if (proposal.action === 'modify') {
+      operation = 'modify';
+      hypotheticalDecision = {
+        ...existing,
+        statement: proposal.summary.trim() || existing.statement,
+        constraints: existing.constraints.map((c) => ({
+          ...c,
+          polarity:
+            proposal.summary.toLowerCase().includes('allow') ||
+            proposal.summary.toLowerCase().includes('relax')
+              ? ('require' as const)
+              : c.polarity,
+        })),
+      };
+    } else {
+      operation = 'supersede';
+      hypotheticalDecision = {
+        ...existing,
+        id: this.nextDecisionId(),
+        statement: proposal.summary.trim() || existing.statement,
+        supersedes: [existing.id],
+      };
+    }
 
     const result = this.runWhatIfSimulation({
       targetDecisionId: proposal.decisionId,
       operation,
+      hypotheticalDecision,
       actorId,
       nowIso,
     });
@@ -1093,7 +1184,421 @@ export class GovernanceEngineStore {
   }
 
   /**
-   * Grant exception via resolver (simplified API)
+   * Pure preview of Gate A impact for a hypothetical engineering change or ticket
+   * without persisting a subject or mutating the audit ledger.
+   */
+  public previewChangeImpact(
+    subjectInput: {
+      readonly title: string;
+      readonly description?: string | undefined;
+      readonly componentNames?: readonly string[] | undefined;
+      readonly changedFiles?: readonly string[] | undefined;
+      readonly unifiedDiff?: string | undefined;
+      readonly packageJsonDiff?: ChangeSubject['packageJsonDiff'];
+    },
+    nowIso = new Date().toISOString(),
+  ): {
+    readonly evaluation: GateAEvaluationResult;
+    readonly downstreamDependents: readonly {
+      readonly serviceId: string;
+      readonly serviceName: string;
+      readonly dependentCount: number;
+    }[];
+  } {
+    const syntheticSubject: ChangeSubject = {
+      id: 'PREVIEW:HYPOTHETICAL',
+      kind:
+        subjectInput.unifiedDiff || subjectInput.packageJsonDiff
+          ? 'unified_diff'
+          : 'jira_issue',
+      title: subjectInput.title,
+      description: subjectInput.description ?? '',
+      status: 'open',
+      ...(subjectInput.componentNames !== undefined
+        ? { componentNames: subjectInput.componentNames }
+        : {}),
+      ...(subjectInput.changedFiles !== undefined
+        ? { changedFiles: subjectInput.changedFiles }
+        : {}),
+      ...(subjectInput.unifiedDiff !== undefined
+        ? { unifiedDiff: subjectInput.unifiedDiff }
+        : {}),
+      ...(subjectInput.packageJsonDiff !== undefined
+        ? { packageJsonDiff: subjectInput.packageJsonDiff }
+        : {}),
+      isSample: false,
+    };
+
+    const evaluation = evaluateGateA({
+      subject: syntheticSubject,
+      decisions: this.listDecisions(),
+      graph: this.graph,
+      exceptions: this.exceptions,
+      overrides: this.overrides,
+      nowIso,
+    });
+
+    const downstreamDependents = evaluation.resolvedTargets
+      .filter((t) => t.nodeType !== 'package')
+      .map((t) => ({
+        serviceId: t.nodeId,
+        serviceName: t.nodeName,
+        dependentCount: this.graph.inboundDependentCount(t.nodeId),
+      }));
+
+    return { evaluation, downstreamDependents };
+  }
+
+  /**
+   * Deterministic Rovo Intelligence Center investigation over real stored decisions,
+   * relationship graph, Gate A impact analysis, pending approvals, and what-if simulation.
+   */
+  public investigateQuery(input: {
+    readonly query: string;
+    readonly actorId: string;
+    readonly issueSubject?: ChangeSubject | undefined;
+    readonly nowIso?: string | undefined;
+  }): {
+    readonly query: string;
+    readonly intent:
+      | 'pending_approvals'
+      | 'what_if'
+      | 'ticket_analysis'
+      | 'change_impact'
+      | 'service_governance'
+      | 'decision_lookup';
+    readonly abstained: boolean;
+    readonly headline: string;
+    readonly answerBlocks: readonly {
+      readonly heading: string;
+      readonly detail: string;
+      readonly decisionIds: readonly string[];
+      readonly verdict?: string | undefined;
+    }[];
+    readonly matchedDecisions: readonly {
+      readonly id: string;
+      readonly title: string;
+      readonly status: DecisionStatus;
+      readonly domain?: string | undefined;
+      readonly score: number;
+      readonly statement: string;
+    }[];
+    readonly graphPaths: readonly GraphPath[];
+    readonly impactedServices: readonly string[];
+    readonly preflightEvaluation?: GateAEvaluationResult | undefined;
+    readonly whatIfSimulation?: WhatIfSimulationResult | undefined;
+    readonly pendingApprovals: {
+      readonly decisions: readonly {
+        readonly id: string;
+        readonly title: string;
+        readonly status: DecisionStatus;
+        readonly approvals: number;
+        readonly quorum: number;
+        readonly userCanApprove: boolean;
+      }[];
+      readonly exceptions: readonly {
+        readonly id: string;
+        readonly decisionId: string;
+        readonly subjectId: string;
+        readonly reason: string;
+        readonly status: ExceptionRecord['status'];
+        readonly userCanApprove: boolean;
+      }[];
+    };
+    readonly rovoPrompt: string;
+  } {
+    const nowIso = input.nowIso ?? new Date().toISOString();
+    const rawQuery = input.query.trim();
+    const lower = rawQuery.toLowerCase();
+
+    const decisions = this.listDecisions();
+    const bm25Hits = searchDecisionsBM25(rawQuery, decisions, { limit: 6, minScore: 0.2 });
+
+    // Match services / components mentioned in query
+    const matchedNodes = this.graph
+      .listNodes()
+      .filter((n) => n.type !== 'decision')
+      .filter((n) => {
+        const terms = [n.name, ...n.aliases].map((t) => t.toLowerCase());
+        return terms.some((t) => t.length >= 3 && lower.includes(t));
+      });
+    const graphPaths = this.graph.findGoverningPaths(matchedNodes.map((n) => n.id));
+    const impactedServices = matchedNodes.map((n) => n.name);
+
+    // Check explicit DEC-xxx mentions
+    const explicitDecIds = [...rawQuery.matchAll(/\bDEC-\d{3,}\b/gi)].map((m) =>
+      m[0].toUpperCase(),
+    );
+
+    const pendingDecisionItems = decisions
+      .filter((d) => d.status === 'In Review' || d.status === 'Proposed')
+      .map((d) => {
+        const canApprove =
+          isAuthorizedDecisionReviewer(input.actorId, d, this.listPrincipals()) &&
+          d.owner !== input.actorId &&
+          d.proposedBy !== input.actorId &&
+          !d.review.approvals.includes(input.actorId);
+        return {
+          id: d.id,
+          title: d.title,
+          status: d.status,
+          approvals: d.review.approvals.length,
+          quorum: d.review.quorum,
+          userCanApprove: canApprove,
+        };
+      });
+
+    const pendingExceptionItems = this.exceptions
+      .filter((e) => e.status === 'pending')
+      .map((e) => {
+        const dec = this.decisions.get(e.decisionId);
+        const canApprove =
+          dec !== undefined &&
+          isAuthorizedDecisionReviewer(input.actorId, dec, this.listPrincipals()) &&
+          e.requestedBy !== input.actorId;
+        return {
+          id: e.id,
+          decisionId: e.decisionId,
+          subjectId: e.subjectId,
+          reason: e.reason,
+          status: e.status,
+          userCanApprove: canApprove,
+        };
+      });
+
+    const isPendingIntent =
+      /\b(awaiting|pending|my approval|need my review|approve)\b/i.test(lower);
+    const isWhatIfIntent =
+      /\b(simulate|what-?if|replace|replacing|remove decision|supersede)\b/i.test(lower);
+    const isChangeProposalIntent =
+      /\b(what happens|introduce|add|adopt|migrate|use|modify|change|flag)\b/i.test(lower);
+
+    let intent:
+      | 'pending_approvals'
+      | 'what_if'
+      | 'ticket_analysis'
+      | 'change_impact'
+      | 'service_governance'
+      | 'decision_lookup' = 'decision_lookup';
+    let preflightEvaluation: GateAEvaluationResult | undefined;
+    let whatIfSimulation: WhatIfSimulationResult | undefined;
+
+    if (input.issueSubject) {
+      intent = 'ticket_analysis';
+      preflightEvaluation = evaluateGateA({
+        subject: input.issueSubject,
+        decisions,
+        graph: this.graph,
+        exceptions: this.exceptions,
+        overrides: this.overrides,
+        nowIso,
+      });
+    } else if (isPendingIntent) {
+      intent = 'pending_approvals';
+    } else if (isWhatIfIntent) {
+      intent = 'what_if';
+      const targetId =
+        explicitDecIds[0] ?? bm25Hits[0]?.decision.id;
+      if (targetId && this.decisions.has(targetId)) {
+        whatIfSimulation = simulateWhatIf({
+          targetDecisionId: targetId,
+          operation: 'archive',
+          currentDecisions: decisions,
+          currentGraph: this.graph,
+          openSubjects: this.listSubjects(),
+          exceptions: this.exceptions,
+          overrides: this.overrides,
+          nowIso,
+        });
+      }
+    } else if (isChangeProposalIntent && (matchedNodes.length > 0 || bm25Hits.length > 0)) {
+      intent = 'change_impact';
+      preflightEvaluation = this.previewChangeImpact(
+        {
+          title: rawQuery,
+          description: rawQuery,
+          componentNames: matchedNodes.map((n) => n.name),
+        },
+        nowIso,
+      ).evaluation;
+    } else if (matchedNodes.length > 0) {
+      intent = 'service_governance';
+    }
+
+    // Assemble deterministic answer blocks strictly from retrieved facts
+    const answerBlocks: Array<{
+      readonly heading: string;
+      readonly detail: string;
+      readonly decisionIds: readonly string[];
+      readonly verdict?: string | undefined;
+    }> = [];
+
+    if (intent === 'pending_approvals') {
+      const yours = pendingDecisionItems.filter((p) => p.userCanApprove);
+      const excYours = pendingExceptionItems.filter((e) => e.userCanApprove);
+      answerBlocks.push({
+        heading: 'Pending Decision & Exception Approvals',
+        detail:
+          pendingDecisionItems.length === 0 && pendingExceptionItems.length === 0
+            ? 'There are currently no proposals or exceptions awaiting approval in the registry.'
+            : `${pendingDecisionItems.length} decision proposal(s) in review (${yours.length} actionable by you) and ${pendingExceptionItems.length} pending exception request(s) (${excYours.length} actionable by you).`,
+        decisionIds: [
+          ...pendingDecisionItems.map((p) => p.id),
+          ...pendingExceptionItems.map((e) => e.decisionId),
+        ],
+      });
+    }
+
+    if (preflightEvaluation) {
+      if (preflightEvaluation.findings.length > 0) {
+        for (const f of preflightEvaluation.findings) {
+          const pathText = f.graphPath ? ` via path [${f.graphPath.formatted}]` : '';
+          answerBlocks.push({
+            heading: `${f.decisionId}: ${f.decisionTitle}`,
+            detail: `${f.verdict} (${f.confidence} confidence)${pathText}. Evidence: "${f.quotedEvidence}" — ${f.recommendation}`,
+            decisionIds: [f.decisionId],
+            verdict: f.verdict,
+          });
+        }
+      } else {
+        answerBlocks.push({
+          heading: 'Gate A Evaluation',
+          detail: preflightEvaluation.groundedExplanation.summary,
+          decisionIds: [],
+          verdict: preflightEvaluation.overallVerdict,
+        });
+      }
+    }
+
+    if (whatIfSimulation) {
+      answerBlocks.push({
+        heading: `Hypothetical Simulation: ${whatIfSimulation.targetDecisionId} (${whatIfSimulation.operation})`,
+        detail: `${whatIfSimulation.flippedCount} of ${whatIfSimulation.totalSubjectsChecked} evaluated open change(s) would change verdict if ${whatIfSimulation.targetDecisionId} were archived/replaced.`,
+        decisionIds: [whatIfSimulation.targetDecisionId],
+      });
+    }
+
+    if (graphPaths.length > 0 && !preflightEvaluation) {
+      const seenPaths = new Set<string>();
+      for (const gp of graphPaths) {
+        if (seenPaths.has(gp.formatted)) continue;
+        seenPaths.add(gp.formatted);
+        const dec = this.decisions.get(gp.decisionId);
+        answerBlocks.push({
+          heading: `${gp.decisionId}: ${dec?.title ?? gp.decisionId}`,
+          detail: `Governs ${gp.startNodeName} via [${gp.formatted}] (${dec?.status ?? 'Unknown'}). ${dec?.statement ?? ''}`,
+          decisionIds: [gp.decisionId],
+        });
+      }
+    }
+
+    if (answerBlocks.length === 0 && bm25Hits.length > 0) {
+      for (const hit of bm25Hits.slice(0, 4)) {
+        answerBlocks.push({
+          heading: `${hit.decision.id}: ${hit.decision.title}`,
+          detail: `Status: ${hit.decision.status} · Owner: ${hit.decision.owner} · ${hit.decision.statement}`,
+          decisionIds: [hit.decision.id],
+        });
+      }
+    }
+
+    // Include explicit DEC-xxx hits if not yet added
+    for (const decId of explicitDecIds) {
+      const dec = this.decisions.get(decId);
+      if (dec && !answerBlocks.some((b) => b.decisionIds.includes(dec.id))) {
+        answerBlocks.push({
+          heading: `${dec.id}: ${dec.title}`,
+          detail: `Status: ${dec.status} · Reversibility: ${dec.reversibility} · Blast: ${dec.blastRadius} · ${dec.statement}`,
+          decisionIds: [dec.id],
+        });
+      }
+    }
+
+    const matchedDecisionMap = new Map<
+      string,
+      {
+        readonly id: string;
+        readonly title: string;
+        readonly status: DecisionStatus;
+        readonly domain?: string | undefined;
+        readonly score: number;
+        readonly statement: string;
+      }
+    >();
+    for (const hit of bm25Hits) {
+      matchedDecisionMap.set(hit.decision.id, {
+        id: hit.decision.id,
+        title: hit.decision.title,
+        status: hit.decision.status,
+        domain: hit.decision.domain,
+        score: hit.score,
+        statement: hit.decision.statement,
+      });
+    }
+    for (const b of answerBlocks) {
+      for (const id of b.decisionIds) {
+        const d = this.decisions.get(id);
+        if (d && !matchedDecisionMap.has(id)) {
+          matchedDecisionMap.set(id, {
+            id: d.id,
+            title: d.title,
+            status: d.status,
+            domain: d.domain,
+            score: 1,
+            statement: d.statement,
+          });
+        }
+      }
+    }
+
+    const matchedDecisions = [...matchedDecisionMap.values()];
+    const abstained =
+      answerBlocks.length === 0 ||
+      (matchedDecisions.length === 0 &&
+        intent !== 'pending_approvals' &&
+        !preflightEvaluation?.findings.length);
+
+    const headline = abstained
+      ? `No recorded architectural decisions or graph governance rules matched "${rawQuery}". Abstaining from speculation.`
+      : intent === 'pending_approvals'
+        ? `Found ${pendingDecisionItems.length} decision proposal(s) and ${pendingExceptionItems.length} pending exception(s).`
+        : intent === 'what_if' && whatIfSimulation
+          ? `What-if simulation for ${whatIfSimulation.targetDecisionId}: ${whatIfSimulation.flippedCount} verdict flip(s) across ${whatIfSimulation.totalSubjectsChecked} evaluated change(s).`
+          : preflightEvaluation
+            ? `Gate A verdict: ${preflightEvaluation.effectiveVerdict} (${preflightEvaluation.findings.length} finding(s)).`
+            : `Retrieved ${matchedDecisions.length} governing decision(s) across ${impactedServices.length} matched service(s).`;
+
+    const citedList = matchedDecisions.map((d) => d.id).join(', ');
+    const rovoPrompt = [
+      `Question: ${rawQuery}`,
+      citedList ? `Relevant decisions in register: ${citedList}.` : 'No direct decision IDs matched locally.',
+      impactedServices.length > 0 ? `Services referenced: ${impactedServices.join(', ')}.` : '',
+      'Use your Archon-Deciso actions to verify details, cite exact decision IDs, and abstain if no recorded decision applies.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    return {
+      query: rawQuery,
+      intent,
+      abstained,
+      headline,
+      answerBlocks,
+      matchedDecisions,
+      graphPaths,
+      impactedServices,
+      ...(preflightEvaluation !== undefined ? { preflightEvaluation } : {}),
+      ...(whatIfSimulation !== undefined ? { whatIfSimulation } : {}),
+      pendingApprovals: {
+        decisions: pendingDecisionItems,
+        exceptions: pendingExceptionItems,
+      },
+      rovoPrompt,
+    };
+  }
+
+  /**
+   * Grant exception via resolver (direct two-party grant; enforces approver != requester)
    */
   public async grantExceptionResolver(params: {
     decisionId: string;
@@ -1120,6 +1625,167 @@ export class GovernanceEngineStore {
   }
 
   /**
+   * Step 1 of two-party exception workflow: authenticated requester submits a pending exception.
+   */
+  public requestException(input: {
+    readonly decisionId: string;
+    readonly subjectId: string;
+    readonly requestedBy: string;
+    readonly reason: string;
+    readonly requestedDays: number;
+    readonly nowIso?: string | undefined;
+  }): ExceptionRecord {
+    const nowIso = input.nowIso ?? new Date().toISOString();
+    const decision = this.decisions.get(input.decisionId);
+    if (!decision) {
+      throw new Error(`Decision "${input.decisionId}" not found.`);
+    }
+    this.registerHumanPrincipal(input.requestedBy);
+
+    const excId = `EXC-${String(this.nextExceptionSeq).padStart(4, '0')}`;
+    this.nextExceptionSeq += 1;
+
+    const exception = createExceptionRequest({
+      id: excId,
+      decision,
+      subjectId: input.subjectId,
+      requestedBy: input.requestedBy,
+      reason: input.reason,
+      requestedDays: input.requestedDays,
+      createdAtIso: nowIso,
+      isSample: false,
+    });
+
+    this.exceptions.push(exception);
+    this.appendLedger({
+      timestamp: nowIso,
+      actor: input.requestedBy,
+      action: 'exception.requested',
+      subjectId: exception.subjectId,
+      decisionId: exception.decisionId,
+      summary: `${input.requestedBy} requested ${exception.requestedDays}-day exception ${excId} on ${exception.subjectId} for ${exception.decisionId}.`,
+      evidenceSnapshot: {
+        exceptionId: excId,
+        requestedBy: input.requestedBy,
+        requestedDays: exception.requestedDays,
+        reason: exception.reason,
+        status: exception.status,
+      },
+    });
+
+    return exception;
+  }
+
+  /**
+   * Step 2a: Authorized approver (not the requester) activates a pending exception.
+   */
+  public approveException(input: {
+    readonly exceptionId: string;
+    readonly approvedBy: string;
+    readonly note?: string | undefined;
+    readonly nowIso?: string | undefined;
+  }): { readonly exception: ExceptionRecord; readonly updatedEvaluation?: GateAEvaluationResult | undefined } {
+    const nowIso = input.nowIso ?? new Date().toISOString();
+    const existing = this.exceptions.find((e) => e.id === input.exceptionId);
+    if (!existing) {
+      throw new Error(`Exception "${input.exceptionId}" not found.`);
+    }
+    const decision = this.decisions.get(existing.decisionId);
+    if (!decision) {
+      throw new Error(`Decision "${existing.decisionId}" not found.`);
+    }
+
+    const approved = approveExceptionRequest({
+      exception: existing,
+      decision,
+      approvedBy: input.approvedBy,
+      note: input.note,
+      approvedAtIso: nowIso,
+      principals: this.listPrincipals(),
+    });
+
+    this.exceptions = this.exceptions.map((e) =>
+      e.id === existing.id ? approved : e,
+    );
+
+    this.appendLedger({
+      timestamp: nowIso,
+      actor: input.approvedBy,
+      action: 'exception.approved',
+      subjectId: approved.subjectId,
+      decisionId: approved.decisionId,
+      summary: `Authorized approver ${input.approvedBy} approved exception ${approved.id} on ${approved.subjectId} (${approved.decisionId}) until ${approved.expiresAt}.`,
+      evidenceSnapshot: {
+        exceptionId: approved.id,
+        requestedBy: approved.requestedBy,
+        approvedBy: input.approvedBy,
+        expiresAt: approved.expiresAt,
+        note: input.note ?? null,
+      },
+    });
+
+    const subject = this.subjects.get(approved.subjectId);
+    const updatedEvaluation = subject
+      ? this.evaluateChangeGateA(subject, input.approvedBy, nowIso)
+      : undefined;
+
+    return {
+      exception: approved,
+      ...(updatedEvaluation !== undefined ? { updatedEvaluation } : {}),
+    };
+  }
+
+  /**
+   * Step 2b: Authorized approver (not the requester) rejects a pending exception.
+   */
+  public rejectException(input: {
+    readonly exceptionId: string;
+    readonly rejectedBy: string;
+    readonly reason: string;
+    readonly nowIso?: string | undefined;
+  }): ExceptionRecord {
+    const nowIso = input.nowIso ?? new Date().toISOString();
+    const existing = this.exceptions.find((e) => e.id === input.exceptionId);
+    if (!existing) {
+      throw new Error(`Exception "${input.exceptionId}" not found.`);
+    }
+    const decision = this.decisions.get(existing.decisionId);
+    if (!decision) {
+      throw new Error(`Decision "${existing.decisionId}" not found.`);
+    }
+
+    const rejected = rejectExceptionRequest({
+      exception: existing,
+      decision,
+      rejectedBy: input.rejectedBy,
+      reason: input.reason,
+      rejectedAtIso: nowIso,
+      principals: this.listPrincipals(),
+    });
+
+    this.exceptions = this.exceptions.map((e) =>
+      e.id === existing.id ? rejected : e,
+    );
+
+    this.appendLedger({
+      timestamp: nowIso,
+      actor: input.rejectedBy,
+      action: 'exception.rejected',
+      subjectId: rejected.subjectId,
+      decisionId: rejected.decisionId,
+      summary: `Authorized reviewer ${input.rejectedBy} rejected exception ${rejected.id} on ${rejected.subjectId}: ${rejected.decisionNote}`,
+      evidenceSnapshot: {
+        exceptionId: rejected.id,
+        requestedBy: rejected.requestedBy,
+        rejectedBy: input.rejectedBy,
+        reason: rejected.decisionNote,
+      },
+    });
+
+    return rejected;
+  }
+
+  /**
    * Revoke exception via resolver
    */
   public async revokeException(exceptionId: string, revocationReason: string, actorId: string): Promise<void> {
@@ -1140,18 +1806,18 @@ export class GovernanceEngineStore {
 
     this.appendLedger({
       timestamp: nowIso,
-      actor: 'system:api',
+      actor: actorId,
       action: 'exception.revoked',
       subjectId: exception.subjectId,
       decisionId: exception.decisionId,
       summary: `Revoked exception ${exceptionId} on ${exception.subjectId} for ${exception.decisionId}: ${revocationReason}`,
-      evidenceSnapshot: { exceptionId, revocationReason },
+      evidenceSnapshot: { exceptionId, revocationReason, revokedBy: actorId },
     });
 
     // Re-evaluate the subject
     const subject = this.subjects.get(exception.subjectId);
     if (subject) {
-      this.evaluateChangeGateA(subject, 'system:api', nowIso);
+      this.evaluateChangeGateA(subject, actorId, nowIso);
     }
   }
 
@@ -1162,9 +1828,15 @@ export class GovernanceEngineStore {
     const nowIso = new Date().toISOString();
     const exception = this.exceptions.find(e => e.id === exceptionId);
     if (!exception) throw new Error(`Exception ${exceptionId} not found`);
+    if (exception.status !== 'active') {
+      throw new Error(`Only active exceptions can be extended (current status: "${exception.status}").`);
+    }
     const decision = this.decisions.get(exception.decisionId);
     if (!decision || !isAuthorizedDecisionReviewer(actorId, decision, this.listPrincipals())) {
       throw new Error(`Principal "${actorId}" is not authorized to extend ${exceptionId}.`);
+    }
+    if (exception.requestedBy === actorId) {
+      throw new Error(`Separation-of-duties violation: requester "${actorId}" cannot extend their own exception ${exceptionId}.`);
     }
 
     const newExpiresAt = new Date(exception.expiresAt).getTime() + extensionDays * 24 * 60 * 60 * 1000;
@@ -1177,12 +1849,12 @@ export class GovernanceEngineStore {
 
     this.appendLedger({
       timestamp: nowIso,
-      actor: 'system:api',
+      actor: actorId,
       action: 'exception.extended',
       subjectId: exception.subjectId,
       decisionId: exception.decisionId,
       summary: `Extended exception ${exceptionId} on ${exception.subjectId} for ${exception.decisionId} by ${extensionDays} days (new expiry: ${newExpiresAtIso})`,
-      evidenceSnapshot: { exceptionId, extensionDays, newExpiresAt: newExpiresAtIso },
+      evidenceSnapshot: { exceptionId, extensionDays, newExpiresAt: newExpiresAtIso, extendedBy: actorId },
     });
   }
 
@@ -1196,17 +1868,24 @@ export class GovernanceEngineStore {
   }
 
   /**
-   * Propose a new decision
+   * Propose a new decision using real principals, validated constraints, affected services/paths,
+   * and Gate B Pass 0 evaluation. Never activates on submission.
    */
   public async proposeDecision(params: {
-    id: string;
+    id?: string | undefined;
     title: string;
     summary: string;
+    rationale?: string | undefined;
     domain: string;
     reversibility: 'two-way-door' | 'one-way-door' | 'unknown';
     blastRadius: 'component' | 'org' | 'team' | 'cross-team';
     owner: string;
+    ownerDisplayName?: string | undefined;
+    proposedBy?: string | undefined;
     approvers: readonly string[];
+    approverProfiles?: ReadonlyArray<{ accountId: string; displayName?: string }> | undefined;
+    affectedServices?: readonly string[] | undefined;
+    affectedPaths?: readonly string[] | undefined;
     affects: Array<{ type: 'path' | 'entity' | 'package'; pattern: string; negate?: boolean }>;
     constraints: Array<{
       id: string;
@@ -1217,51 +1896,156 @@ export class GovernanceEngineStore {
       quote: string;
       recommendation: string;
     }>;
+    quorum?: number | undefined;
   }): Promise<DecisionRecord> {
+    const cleanTitle = params.title.trim();
+    const cleanSummary = params.summary.trim();
+    const cleanDomain = params.domain.trim();
+    const cleanOwner = params.owner.trim();
+    const proposer = (params.proposedBy ?? cleanOwner).trim();
+
+    if (cleanTitle.length < 3 || cleanTitle.length > 120) {
+      throw new Error('Decision title must be between 3 and 120 characters.');
+    }
+    if (cleanSummary.length < 10) {
+      throw new Error('Decision statement must be at least 10 characters.');
+    }
+    if (!cleanDomain) {
+      throw new Error('Domain is required.');
+    }
+    if (!cleanOwner) {
+      throw new Error('Decision owner accountId is required.');
+    }
+    if (!params.constraints || params.constraints.length === 0) {
+      throw new Error('At least one constraint (FORBID or REQUIRE) is required.');
+    }
+    for (const c of params.constraints) {
+      const hasTerms = c.terms.some((t) => t.trim().length > 0);
+      if (!hasTerms && !c.pattern.trim()) {
+        throw new Error(`Constraint "${c.id}" must include at least one match term or pattern.`);
+      }
+    }
+
+    const uniqueApprovers = [...new Set(params.approvers.map((a) => a.trim()).filter(Boolean))];
+    if (uniqueApprovers.length === 0) {
+      throw new Error('At least one required approver must be selected.');
+    }
+    const eligibleApprovers = uniqueApprovers.filter(
+      (a) => a !== cleanOwner && a !== proposer,
+    );
+    if (eligibleApprovers.length === 0) {
+      throw new Error(
+        'Self-approval prohibited: at least one required approver must be a different Jira user than the decision owner and proposer.',
+      );
+    }
+
+    // Register human principals using real Jira display names when provided
+    this.registerHumanPrincipal(cleanOwner, params.ownerDisplayName ?? cleanOwner);
+    if (proposer !== cleanOwner) {
+      this.registerHumanPrincipal(proposer, proposer);
+    }
+    const profileMap = new Map(
+      (params.approverProfiles ?? []).map((p) => [p.accountId, p.displayName ?? p.accountId]),
+    );
+    for (const approverId of uniqueApprovers) {
+      this.registerHumanPrincipal(approverId, profileMap.get(approverId) ?? approverId);
+    }
+
+    const decisionId = params.id?.trim() ? params.id.trim().toUpperCase() : this.nextDecisionId();
+    if (this.decisions.has(decisionId)) {
+      throw new Error(`Decision ID "${decisionId}" already exists.`);
+    }
+
+    // Normalize affected services (registering/resolving graph nodes without governing edges until approved)
+    const combinedAffects: Array<{ type: 'path' | 'entity' | 'package'; pattern: string; negate: boolean }> = [];
+    const seenAffects = new Set<string>();
+    const pushAffect = (type: 'path' | 'entity' | 'package', pattern: string, negate = false) => {
+      const cleanPattern = pattern.trim();
+      if (!cleanPattern) return;
+      const key = `${type}:${cleanPattern.toLowerCase()}:${negate}`;
+      if (seenAffects.has(key)) return;
+      seenAffects.add(key);
+      combinedAffects.push({ type, pattern: cleanPattern, negate });
+    };
+
+    for (const aff of params.affects) {
+      if (aff.type === 'entity' && !aff.negate) {
+        const node = this.ensureServiceNode(aff.pattern, cleanOwner);
+        pushAffect('entity', node.id, false);
+      } else {
+        pushAffect(aff.type, aff.pattern, aff.negate ?? false);
+      }
+    }
+    for (const svc of params.affectedServices ?? []) {
+      const node = this.ensureServiceNode(svc, cleanOwner);
+      pushAffect('entity', node.id, false);
+    }
+    for (const filePath of params.affectedPaths ?? []) {
+      pushAffect('path', filePath, false);
+    }
+    if (combinedAffects.length === 0) {
+      throw new Error('Specify at least one affected service or affected file path.');
+    }
+
     const nowIso = new Date().toISOString();
-    const adrIdMatch = params.id.match(/(\d{4})$/);
-    const adrId = adrIdMatch?.[1] ?? params.id.replace(/\D/g, '').padStart(4, '0').slice(-4);
+    const adrIdMatch = decisionId.match(/(\d{4,})$/);
+    const adrId = adrIdMatch?.[1] ?? decisionId.replace(/\D/g, '').padStart(4, '0').slice(-4);
+
+    const normalizedConstraints = params.constraints.map((c, idx) => {
+      const cleanTerms = [...new Set(c.terms.map((t) => t.trim()).filter(Boolean))];
+      const cleanPattern = c.pattern.trim() || cleanTerms[0] || `rule-${idx + 1}`;
+      return {
+        id: c.id.trim() || `CONST-${idx + 1}`,
+        polarity: c.polarity,
+        targetKind: c.targetKind,
+        pattern: cleanPattern,
+        terms: cleanTerms.length > 0 ? cleanTerms : [cleanPattern],
+        quote: c.quote.trim() || cleanSummary,
+        recommendation:
+          c.recommendation.trim() ||
+          `Comply with ${decisionId}: ${cleanSummary}`,
+      };
+    });
+
+    const requestedQuorum = Math.max(
+      1,
+      Math.min(params.quorum ?? 1, eligibleApprovers.length),
+    );
+
     const proposal: DecisionRecord = {
-        id: params.id,
-        adrId,
-        title: params.title,
-        status: 'Proposed',
-        domain: params.domain,
-        reversibility: params.reversibility,
-        blastRadius: params.blastRadius,
-        owner: params.owner,
-        constraints: params.constraints.map(c => ({
-          id: c.id,
-          polarity: c.polarity,
-          targetKind: c.targetKind,
-          pattern: c.pattern,
-          terms: c.terms,
-          quote: c.quote,
-          recommendation: c.recommendation,
-        })),
-        affects: params.affects,
-        supersedes: [],
-        version: 1,
-        date: nowIso.slice(0, 10),
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        isSample: false,
-        statement: params.summary,
-        rationale: '',
-        tags: [],
-        scope: 'component',
-        deciders: [],
-        consulted: [],
-        informed: [],
-        approvers: params.approvers,
-        relatesTo: [],
-        conflictsWith: [],
-        sourceUrl: '',
-        sourceLabel: '',
+      id: decisionId,
+      adrId,
+      title: cleanTitle,
+      status: 'Proposed',
+      domain: cleanDomain,
+      reversibility: params.reversibility,
+      blastRadius: params.blastRadius,
+      owner: cleanOwner,
+      proposedBy: proposer,
+      constraints: normalizedConstraints,
+      affects: combinedAffects,
+      supersedes: [],
+      version: 1,
+      date: nowIso.slice(0, 10),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      isSample: false,
+      statement: cleanSummary,
+      rationale: params.rationale?.trim() ?? '',
+      tags: [cleanDomain.toLowerCase().replace(/[^a-z0-9-]+/g, '-')],
+      scope: params.blastRadius === 'org' ? 'org' : params.blastRadius === 'cross-team' ? 'domain' : 'component',
+      deciders: [...eligibleApprovers],
+      consulted: [],
+      informed: [],
+      approvers: uniqueApprovers,
+      relatesTo: [],
+      conflictsWith: [],
+      sourceUrl: `#decisions/${decisionId}`,
+      sourceLabel: `Archon-Deciso Register · ${decisionId}`,
       complianceControls: [],
       review: {
         tier: 'async',
-        quorum: 2,
+        quorum: requestedQuorum,
         queuedAt: nowIso,
         slaDays: 7,
         approvals: [],
@@ -1272,22 +2056,120 @@ export class GovernanceEngineStore {
       },
     };
 
-    return this.submitDecisionProposalGateB(proposal, params.owner, nowIso).decision;
+    const submitted = this.submitDecisionProposalGateB(proposal, proposer, nowIso).decision;
+    // Clamp quorum back to eligibleApprovers count so Gate B escalation never deadlocks quorum above available approvers
+    const clampedQuorum = Math.max(
+      1,
+      Math.min(submitted.review.quorum, eligibleApprovers.length),
+    );
+    if (clampedQuorum !== submitted.review.quorum) {
+      const updated: DecisionRecord = {
+        ...submitted,
+        review: { ...submitted.review, quorum: clampedQuorum },
+      };
+      this.decisions.set(updated.id, updated);
+      return updated;
+    }
+    return submitted;
   }
 
   /**
-   * Approve a decision and ratify if quorum met
+   * Approve a decision as an authorized reviewer (never auto-adds unauthorized callers;
+   * enforces no self-approval; idempotent on duplicate vote; ratifies when quorum met).
    */
-  public async approveDecision(decisionId: string, approver: string): Promise<{ ratified: boolean }> {
-    const nowIso = new Date().toISOString();
-    this.registerHumanPrincipal(approver);
-    const voted = this.voteApproveProposal(decisionId, approver, nowIso);
+  public async approveDecision(
+    decisionId: string,
+    approver: string,
+    nowIso = new Date().toISOString(),
+  ): Promise<{ ratified: boolean; decision: DecisionRecord; alreadyApproved?: boolean }> {
+    const cleanActor = approver.trim();
+    if (!cleanActor) {
+      throw new Error('Authenticated Jira accountId is required to approve a decision.');
+    }
+    const current = this.decisions.get(decisionId);
+    if (!current) {
+      throw new Error(`Decision "${decisionId}" not found.`);
+    }
+    if (current.status === 'Approved') {
+      return { ratified: true, decision: current, alreadyApproved: true };
+    }
+    if (current.status === 'Reversed' || current.status === 'Superseded' || current.status === 'Archived') {
+      throw new Error(`Decision ${decisionId} cannot be approved in status "${current.status}".`);
+    }
+
+    // Ensure caller principal exists in directory WITHOUT adding them to decision.approvers
+    if (!this.principals.has(cleanActor)) {
+      this.registerHumanPrincipal(cleanActor);
+    }
+
+    if (current.review.approvals.includes(cleanActor)) {
+      const eligibility = checkRatificationEligibility(current);
+      if (eligibility.eligible) {
+        const ratified = this.ratifyProposal(decisionId, cleanActor, nowIso);
+        return { ratified: true, decision: ratified, alreadyApproved: true };
+      }
+      return { ratified: false, decision: current, alreadyApproved: true };
+    }
+
+    const voted = this.voteApproveProposal(decisionId, cleanActor, nowIso);
     const eligibility = checkRatificationEligibility(voted);
     if (eligibility.eligible) {
-      this.ratifyProposal(decisionId, approver, nowIso);
-      return { ratified: true };
+      const ratified = this.ratifyProposal(decisionId, cleanActor, nowIso);
+      return { ratified: true, decision: ratified };
     }
-    return { ratified: false };
+    return { ratified: false, decision: voted };
+  }
+
+  /**
+   * Reject a decision proposal as an authorized reviewer (cannot self-review).
+   */
+  public async rejectDecision(
+    decisionId: string,
+    actorId: string,
+    reason: string,
+    nowIso = new Date().toISOString(),
+  ): Promise<DecisionRecord> {
+    const current = this.decisions.get(decisionId);
+    if (!current) {
+      throw new Error(`Decision "${decisionId}" not found.`);
+    }
+    if (!this.principals.has(actorId)) {
+      this.registerHumanPrincipal(actorId);
+    }
+    const rejected = rejectDecisionProposal({
+      decision: current,
+      actorId,
+      reason,
+      nowIso,
+      principals: this.listPrincipals(),
+    });
+    const versioned: DecisionRecord = {
+      ...rejected,
+      version: current.version + 1,
+      updatedAt: nowIso,
+    };
+    this.decisions.set(decisionId, versioned);
+    this.versions.push({
+      decisionId,
+      version: versioned.version,
+      recordedAt: nowIso,
+      actor: actorId,
+      reason: `Rejected by ${actorId}: ${reason.trim()}`,
+      snapshot: versioned,
+      diffs: computeDecisionFieldDiffs(current, versioned),
+    });
+    this.appendLedger({
+      timestamp: nowIso,
+      actor: actorId,
+      action: 'decision.rejected',
+      decisionId,
+      summary: `Proposal ${decisionId} rejected by ${actorId}: "${reason.trim()}".`,
+      evidenceSnapshot: {
+        version: versioned.version,
+        reason: reason.trim(),
+      },
+    });
+    return versioned;
   }
 
   /**
@@ -1300,9 +2182,31 @@ export class GovernanceEngineStore {
   }
 
   /**
+   * Resolve an objection on a decision proposal
+   */
+  public async resolveObjectionResolver(
+    decisionId: string,
+    objectionId: string,
+    actorId: string,
+    resolutionNote: string,
+  ): Promise<DecisionRecord> {
+    const nowIso = new Date().toISOString();
+    if (!this.principals.has(actorId)) {
+      this.registerHumanPrincipal(actorId);
+    }
+    return this.resolveProposalObjection({
+      decisionId,
+      objectionId,
+      actorId,
+      resolutionNote,
+      nowIso,
+    });
+  }
+
+  /**
    * Query as-of (resolver convenience method)
    */
-  public async queryAsOfResolver(decisionId: string, at: Date): Promise<any> {
+  public async queryAsOfResolver(decisionId: string, at: Date): Promise<AsOfQueryResult> {
     const asOfDate = at.toISOString().slice(0, 10);
     return this.queryAsOf({ asOfDate, targetNodeId: decisionId });
   }
@@ -1310,7 +2214,7 @@ export class GovernanceEngineStore {
   /**
    * Get audit ledger
    */
-  public async getAuditLedger(decisionId?: string): Promise<any[]> {
+  public async getAuditLedger(decisionId?: string): Promise<AuditLedgerEntry[]> {
     const ledger = this.listLedger();
     if (decisionId) {
       return [...ledger.filter(e => e.decisionId === decisionId)];

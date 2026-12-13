@@ -218,7 +218,7 @@ export const queryAsOf = defineTool<QueryAsOfInput, Record<string, unknown>, Rec
 });
 
 // Detect drift across all governed subjects
-interface DetectDriftInput {}
+type DetectDriftInput = Record<string, never>;
 
 export const detectDrift = defineTool<DetectDriftInput, Record<string, unknown>, Record<string, never>>({
   run: async () => {
@@ -320,7 +320,7 @@ export const extendException = defineTool<ExtendExceptionInput, Record<string, u
 });
 
 // Get all active exceptions
-interface GetActiveExceptionsInput {}
+type GetActiveExceptionsInput = Record<string, never>;
 
 export const getActiveExceptions = defineTool<GetActiveExceptionsInput, Record<string, unknown>, Record<string, never>>({
   run: async () => {
@@ -372,8 +372,8 @@ export const getAuditLedger = defineTool<GetAuditLedgerInput, Record<string, unk
             action: e.action,
             actor: e.actor,
             timestamp: e.timestamp,
-            previousHash: e.previousHash,
-            currentHash: e.currentHash,
+            previousHash: e.prevHash ?? '',
+            currentHash: e.hash ?? '',
           })),
         }),
       },

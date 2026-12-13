@@ -56,6 +56,133 @@ export function createTimeBoxedException(input: GrantExceptionInput): ExceptionR
   };
 }
 
+export interface RequestExceptionInput {
+  readonly id: string;
+  readonly decision: DecisionRecord;
+  readonly subjectId: string;
+  readonly requestedBy: string;
+  readonly reason: string;
+  readonly requestedDays: number;
+  readonly createdAtIso: string;
+  readonly isSample?: boolean | undefined;
+}
+
+export function createExceptionRequest(input: RequestExceptionInput): ExceptionRecord {
+  const cleanRequester = input.requestedBy.trim();
+  if (!cleanRequester) {
+    throw new Error('Authenticated requester accountId is required to request an exception.');
+  }
+  const cleanSubject = input.subjectId.trim();
+  if (!cleanSubject) {
+    throw new Error('Subject ID (Jira issue or PR) is required.');
+  }
+  const cleanReason = input.reason.trim();
+  if (cleanReason.length < 8) {
+    throw new Error('Exception reason must document concrete justification (minimum 8 characters).');
+  }
+  if (!Number.isFinite(input.requestedDays) || input.requestedDays < 1 || input.requestedDays > 365) {
+    throw new Error('Requested exception duration must be between 1 and 365 days.');
+  }
+  const createdMs = Date.parse(input.createdAtIso);
+  if (Number.isNaN(createdMs)) {
+    throw new Error(`Invalid createdAt timestamp: ${input.createdAtIso}`);
+  }
+  const provisionalExpiresAt = new Date(
+    createdMs + Math.round(input.requestedDays) * 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  return {
+    id: input.id,
+    decisionId: input.decision.id,
+    subjectId: cleanSubject,
+    reason: cleanReason,
+    requestedBy: cleanRequester,
+    createdAt: input.createdAtIso,
+    expiresAt: provisionalExpiresAt,
+    requestedDays: Math.round(input.requestedDays),
+    status: 'pending',
+    ...(input.isSample !== undefined ? { isSample: input.isSample } : {}),
+  };
+}
+
+export function approveExceptionRequest(input: {
+  readonly exception: ExceptionRecord;
+  readonly decision: DecisionRecord;
+  readonly approvedBy: string;
+  readonly note?: string | undefined;
+  readonly approvedAtIso: string;
+  readonly principals: readonly PrincipalRecord[];
+}): ExceptionRecord {
+  if (input.exception.status !== 'pending') {
+    throw new Error(
+      `Exception ${input.exception.id} cannot be approved from status "${input.exception.status}".`,
+    );
+  }
+  if (!isAuthorizedDecisionReviewer(input.approvedBy, input.decision, input.principals)) {
+    throw new Error(
+      `Unauthorized approver "${input.approvedBy}": not listed as an active authorized approver for ${input.decision.id}.`,
+    );
+  }
+  if (input.exception.requestedBy === input.approvedBy) {
+    throw new Error(
+      `Separation-of-duties violation: requester "${input.approvedBy}" cannot approve their own exception on ${input.decision.id}.`,
+    );
+  }
+  const approvedMs = Date.parse(input.approvedAtIso);
+  if (Number.isNaN(approvedMs)) {
+    throw new Error(`Invalid approval timestamp: ${input.approvedAtIso}`);
+  }
+  const days = input.exception.requestedDays ?? 30;
+  const expiresAt = new Date(approvedMs + days * 24 * 60 * 60 * 1000).toISOString();
+
+  return {
+    ...input.exception,
+    status: 'active',
+    approvedBy: input.approvedBy,
+    decidedBy: input.approvedBy,
+    decidedAt: input.approvedAtIso,
+    ...(input.note?.trim() ? { decisionNote: input.note.trim() } : {}),
+    expiresAt,
+  };
+}
+
+export function rejectExceptionRequest(input: {
+  readonly exception: ExceptionRecord;
+  readonly decision: DecisionRecord;
+  readonly rejectedBy: string;
+  readonly reason: string;
+  readonly rejectedAtIso: string;
+  readonly principals: readonly PrincipalRecord[];
+}): ExceptionRecord {
+  if (input.exception.status !== 'pending') {
+    throw new Error(
+      `Exception ${input.exception.id} cannot be rejected from status "${input.exception.status}".`,
+    );
+  }
+  if (!isAuthorizedDecisionReviewer(input.rejectedBy, input.decision, input.principals)) {
+    throw new Error(
+      `Unauthorized reviewer "${input.rejectedBy}": not listed as an active authorized approver for ${input.decision.id}.`,
+    );
+  }
+  if (input.exception.requestedBy === input.rejectedBy) {
+    throw new Error(
+      `Separation-of-duties violation: requester "${input.rejectedBy}" cannot reject their own exception on ${input.decision.id}.`,
+    );
+  }
+  const cleanReason = input.reason.trim();
+  if (cleanReason.length < 5) {
+    throw new Error('Exception rejection reason must contain at least 5 characters.');
+  }
+
+  return {
+    ...input.exception,
+    status: 'rejected',
+    decidedBy: input.rejectedBy,
+    decidedAt: input.rejectedAtIso,
+    decisionNote: cleanReason,
+  };
+}
+
 export interface ExpirySweepResult {
   readonly updatedExceptions: readonly ExceptionRecord[];
   readonly newlyExpired: readonly ExceptionRecord[];

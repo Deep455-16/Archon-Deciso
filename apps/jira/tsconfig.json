@@ -14,7 +14,7 @@
     "isolatedModules": true,
     "baseUrl": ".",
     "paths": {
-      "@decision-intelligence/engine": ["../packages/engine/src"]
+      "@decision-intelligence/engine": ["../../packages/engine/src/index.ts"]
     }
   },
   "include": ["src/**/*", "vite.config.ts"],

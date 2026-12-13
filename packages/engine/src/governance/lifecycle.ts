@@ -105,9 +105,13 @@ export function addApprovalVote(input: {
       `Actor "${input.actorId}" is not an active authorized reviewer for ${input.decision.id}.`,
     );
   }
-  if (!input.allowSelfApproval && input.decision.owner === input.actorId) {
+  if (
+    !input.allowSelfApproval &&
+    (input.decision.owner === input.actorId ||
+      (input.decision.proposedBy !== undefined && input.decision.proposedBy === input.actorId))
+  ) {
     throw new Error(
-      `Self-approval prohibited: decision owner "${input.actorId}" cannot be the sole/voting approver on ${input.decision.id}.`,
+      `Self-approval prohibited: decision owner/proposer "${input.actorId}" cannot approve ${input.decision.id}.`,
     );
   }
   if (input.decision.review.approvals.includes(input.actorId)) {
@@ -118,6 +122,47 @@ export function addApprovalVote(input: {
     review: {
       ...input.decision.review,
       approvals: [...input.decision.review.approvals, input.actorId],
+    },
+  };
+}
+
+export function rejectDecisionProposal(input: {
+  readonly decision: DecisionRecord;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly nowIso: string;
+  readonly principals: readonly PrincipalRecord[];
+}): DecisionRecord {
+  assertValidLifecycleTransition(input.decision.status, 'Reversed');
+  if (input.decision.status !== 'Proposed' && input.decision.status !== 'In Review') {
+    throw new Error(
+      `Only Proposed or In Review decisions can be rejected (current: "${input.decision.status}").`,
+    );
+  }
+  if (!isAuthorizedDecisionReviewer(input.actorId, input.decision, input.principals)) {
+    throw new Error(
+      `Actor "${input.actorId}" is not an active authorized reviewer for ${input.decision.id}.`,
+    );
+  }
+  if (
+    input.decision.owner === input.actorId ||
+    (input.decision.proposedBy !== undefined && input.decision.proposedBy === input.actorId)
+  ) {
+    throw new Error(
+      `Self-review prohibited: decision owner/proposer "${input.actorId}" cannot reject their own proposal ${input.decision.id}.`,
+    );
+  }
+  const cleanReason = input.reason.trim();
+  if (cleanReason.length < 5) {
+    throw new Error('Rejection reason must contain at least 5 characters.');
+  }
+  return {
+    ...input.decision,
+    status: 'Reversed',
+    updatedAt: input.nowIso,
+    review: {
+      ...input.decision.review,
+      decidedAt: input.nowIso,
     },
   };
 }
