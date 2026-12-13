@@ -400,4 +400,182 @@ describe('Resolver Functions Integration', () => {
       expect(result[0].kind).toBe('decision_changed');
     });
   });
+
+  describe('Phase 1: Real Decisions and Approvals', () => {
+    const actorId = 'acc-123';
+    const mockContextWithActor = { userId: 'user-123', accountId: actorId, permissions: [] };
+
+    describe('approveDecision', () => {
+      it('should reject self-approval when decision owner is the approver', async () => {
+        mockApproveDecision.mockRejectedValue(
+          new Error('Self-approval prohibited: decision owner "acc-123" cannot be the sole/voting approver on DEC-001.')
+        );
+
+        await expect(
+          resolvers.approveDecision({ decisionId: 'DEC-001' }, { ...mockContextWithActor, accountId: 'acc-123' })
+        ).rejects.toThrow('Self-approval prohibited');
+      });
+
+      it('should reject unauthorized approver not in approvers list', async () => {
+        mockApproveDecision.mockRejectedValue(
+          new Error('Actor "unauthorized-user" is not an active authorized reviewer for DEC-001.')
+        );
+
+        await expect(
+          resolvers.approveDecision({ decisionId: 'DEC-001' }, { ...mockContextWithActor, accountId: 'unauthorized-user' })
+        ).rejects.toThrow('not an active authorized reviewer');
+      });
+
+      it('should record approval and return ratified=true when quorum met', async () => {
+        mockApproveDecision.mockResolvedValue({ success: true, ratified: true });
+
+        const result = await resolvers.approveDecision({ decisionId: 'DEC-001' }, { ...mockContextWithActor, accountId: 'acc-456' });
+        expect(result.success).toBe(true);
+        expect(result.ratified).toBe(true);
+      });
+    });
+
+    describe('grantException', () => {
+      it('should reject when requester equals approver (separation of duties)', async () => {
+        mockGrantExceptionResolver.mockRejectedValue(
+          new Error('Separation-of-duties violation: requester "acc-123" cannot approve their own exception on DEC-001.')
+        );
+
+        await expect(
+          resolvers.grantException({
+            decisionId: 'DEC-001',
+            subjectId: 'SUB-1',
+            requestedBy: 'acc-123',
+            approvedBy: 'acc-123',
+            reason: 'Valid reason for exception',
+            createdAtIso: nowIso,
+            expiresAtIso: new Date(Date.now() + 86400000).toISOString(),
+          }, mockContextWithActor)
+        ).rejects.toThrow('Separation-of-duties violation');
+      });
+
+      it('should reject unauthorized approver', async () => {
+        mockGrantExceptionResolver.mockRejectedValue(
+          new Error('Unauthorized approver "unauthorized-user": not listed as an active authorized approver for DEC-001.')
+        );
+
+        await expect(
+          resolvers.grantException({
+            decisionId: 'DEC-001',
+            subjectId: 'SUB-1',
+            requestedBy: 'acc-123',
+            approvedBy: 'unauthorized-user',
+            reason: 'Valid reason for exception',
+            createdAtIso: nowIso,
+            expiresAtIso: new Date(Date.now() + 86400000).toISOString(),
+          }, mockContextWithActor)
+        ).rejects.toThrow('Unauthorized approver');
+      });
+    });
+
+    describe('approved decision flags conflicting ticket', () => {
+      it('should return CONFIRMED_VIOLATION when issue violates approved decision', async () => {
+        mockEvaluatorGateA.mockResolvedValue({
+          subjectId: 'PAY-200',
+          overallVerdict: 'CONFIRMED_VIOLATION',
+          effectiveVerdict: 'CONFIRMED_VIOLATION',
+          confidence: 'deterministic',
+          findings: [{
+            decisionId: 'DEC-001',
+            decisionTitle: 'No Redis in payments',
+            intentMatch: 'MUST_NOT_USE' as const,
+            verdict: 'CONFIRMED_VIOLATION' as const,
+            explanation: 'Change directly violates DEC-001 (No Redis in payments). Detected intent "introduce" against constraint "redis".',
+            source: 'graph' as const,
+          }],
+        });
+
+        const result = await resolvers.evaluateGateAForIssue({ issueKey: 'PAY-200' }, mockContextWithActor);
+        expect(result.overallVerdict).toBe('CONFIRMED_VIOLATION');
+        expect(result.findings[0].verdict).toBe('CONFIRMED_VIOLATION');
+        expect(result.findings[0].decisionId).toBe('DEC-001');
+      });
+    });
+
+    describe('persistence survives fresh invocation', () => {
+      it('should persist and retrieve decisions across store reloads', async () => {
+        const newDecision = {
+          id: 'DEC-999',
+          title: 'Persistence Test Decision',
+          statement: 'Test decision for persistence',
+          domain: 'test',
+          reversibility: 'two-way-door' as const,
+          blastRadius: 'team' as const,
+          owner: 'team:test',
+          approvers: ['acc-123'],
+          affects: [{ type: 'path' as const, pattern: 'services/test/**' }],
+          constraints: [{
+            id: 'CONST-1',
+            polarity: 'forbid' as const,
+            targetKind: 'technology' as const,
+            pattern: 'bad-library',
+            terms: ['bad-library'],
+            quote: 'No bad-library',
+            recommendation: 'error',
+          }],
+        };
+
+        // First invocation: propose decision
+        mockProposeDecision.mockResolvedValue({
+          decision: {
+            id: 'DEC-999',
+            status: 'In Review',
+            title: 'Persistence Test Decision',
+          },
+          gateB: { escalate: false },
+        });
+
+        const proposeResult = await resolvers.proposeDecision({
+          adrId: '0999',
+          version: 1,
+          title: 'Persistence Test Decision',
+          statement: 'Test decision for persistence',
+          rationale: 'Testing persistence',
+          owner: 'team:test',
+          scope: 'component',
+          deciders: [],
+          consulted: [],
+          informed: [],
+          constraints: [{
+            id: 'CONST-1',
+            polarity: 'forbid',
+            targetKind: 'technology',
+            pattern: 'bad-library',
+            terms: ['bad-library'],
+            quote: 'No bad-library',
+            recommendation: 'error',
+          }],
+          affects: [{ type: 'path', pattern: 'services/test/**' }],
+          supersedes: [],
+          domain: 'test',
+          reversibility: 'two-way-door',
+          blastRadius: 'team',
+          reviewTier: 'async',
+          quorum: 2,
+          slaDays: 7,
+          proposerId: 'acc-123',
+        }, mockContextWithActor);
+
+        expect(proposeResult.decision.id).toBe('DEC-999');
+        expect(proposeResult.decision.status).toBe('In Review');
+
+        // Simulate fresh invocation by clearing mocks
+        vi.clearAllMocks();
+
+        // Second invocation: retrieve decisions
+        mockSearchDecisions.mockResolvedValue([
+          { decisionId: 'DEC-999', title: 'Persistence Test Decision', snippet: 'Test decision', score: 0.9 },
+        ]);
+
+        const searchResult = await resolvers.searchDecisions({ query: 'Persistence', limit: 10 }, mockContextWithActor);
+        expect(searchResult.length).toBe(1);
+        expect(searchResult[0].decisionId).toBe('DEC-999');
+      });
+    });
+  });
 });

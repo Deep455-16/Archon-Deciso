@@ -117,6 +117,8 @@ export interface DecisionRecord {
   readonly blastRadius: BlastRadius;
   /** Accountable owner (`@handle`, `team:slug`, or email). */
   readonly owner: string;
+  /** Jira accountId of the authenticated user who submitted the proposal (never taken from form input). */
+  readonly proposedBy?: string | undefined;
   readonly deciders: readonly string[];
   readonly consulted: readonly string[];
   readonly informed: readonly string[];
@@ -365,19 +367,34 @@ export interface PrincipalRecord {
   readonly members?: readonly string[] | undefined;
 }
 
-export type ExceptionStatus = 'active' | 'expired' | 'revoked';
+/**
+ * Exception lifecycle: `pending` (requested, awaiting an authorised approver) → `active`
+ * (approved, time-boxed) → `expired` | `revoked`; or `pending` → `rejected`.
+ * Only `active` exceptions affect Gate A.
+ */
+export type ExceptionStatus = 'pending' | 'active' | 'expired' | 'revoked' | 'rejected';
 
 export interface ExceptionRecord {
   readonly id: string;
   readonly decisionId: string;
   readonly subjectId: string;
   readonly reason: string;
+  /** Jira accountId of the requester (set from the authenticated actor, never from form input). */
   readonly requestedBy: string;
-  readonly approvedBy: string;
+  /** Jira accountId of the approver; absent while the request is still `pending`. */
+  readonly approvedBy?: string | undefined;
   readonly createdAt: string;
   readonly expiresAt: string;
   readonly status: ExceptionStatus;
+  /** Requested duration in days (the expiry clock starts at approval time). */
+  readonly requestedDays?: number | undefined;
+  readonly decidedBy?: string | undefined;
+  readonly decidedAt?: string | undefined;
+  readonly decisionNote?: string | undefined;
   readonly expiredAt?: string | undefined;
+  readonly revokedAt?: string | undefined;
+  readonly revokedBy?: string | undefined;
+  readonly revocationReason?: string | undefined;
   readonly isSample?: boolean | undefined;
 }
 
@@ -474,6 +491,10 @@ export type AuditActionType =
   | 'gate_a.evaluated'
   | 'gate_a.human_approved'
   | 'gate_a.human_rejected'
+  | 'decision.rejected'
+  | 'exception.requested'
+  | 'exception.approved'
+  | 'exception.rejected'
   | 'exception.granted'
   | 'exception.expired'
   | 'exception.revoked'

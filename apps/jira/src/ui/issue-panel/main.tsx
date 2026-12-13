@@ -5,8 +5,8 @@ import { ForgeProvider } from '../../hooks/ForgeProvider';
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { message: string | null }> {
   state: { message: string | null } = { message: null };
-  static getDerivedStateFromError(e: Error) { return { message: e.message }; }
-  render() {
+  static override getDerivedStateFromError(e: Error) { return { message: e.message }; }
+  override render() {
     return this.state.message
       ? <div style={{ padding: 16, color: '#de350b' }}>Panel crashed: {this.state.message}</div>
       : this.props.children;

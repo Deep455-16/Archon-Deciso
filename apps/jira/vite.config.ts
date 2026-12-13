@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
-const ui = process.env.UI ?? 'issue-panel';
+const ui = (process.env['UI'] as string) ?? 'issue-panel';
 
 export default defineConfig({
   root: resolve(__dirname, `src/ui/${ui}`),

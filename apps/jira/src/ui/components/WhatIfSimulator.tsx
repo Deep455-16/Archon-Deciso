@@ -45,11 +45,13 @@ export function WhatIfSimulator({ decisions, graphData, onRefresh, loading, erro
     summary: '',
   });
   const [result, setResult] = useState<WhatIfResult | null>(null);
+  const [simError, setSimError] = useState<string | null>(null);
 
   const decisionList = decisions as Array<{ id: string; title: string }>;
   const nodeList = graphData.nodes as Array<{ id: string; type: string; name: string }>;
 
   const handleSimulate = async () => {
+    setSimError(null);
     try {
       const res = await invoke('simulateWhatIf', { proposal });
       if (res) {
@@ -57,7 +59,7 @@ export function WhatIfSimulator({ decisions, graphData, onRefresh, loading, erro
       }
     } catch (err) {
       console.error('What-if simulation failed:', err);
-      alert('Simulation failed: ' + (err instanceof Error ? err.message : 'Unknown error'));
+      setSimError('Simulation failed: ' + (err instanceof Error ? err.message : 'Unknown error'));
     }
   };
 
@@ -82,6 +84,7 @@ export function WhatIfSimulator({ decisions, graphData, onRefresh, loading, erro
 
       <div style={styles['formSection']}>
         <h3 style={styles['subTitle']}>Propose a Decision Change</h3>
+        {simError && <div style={styles['formError']}>{simError}</div>}
         <form onSubmit={e => { e.preventDefault(); handleSimulate(); }} style={styles['form']}>
           <div style={styles['formRow']}>
             <FormField label="Decision" required>
@@ -268,4 +271,5 @@ const styles: Record<string, React.CSSProperties> = {
   emptyState: { padding: '16px', textAlign: 'center', color: '#6b778c' },
   loading: { padding: '48px', textAlign: 'center', color: '#6b778c' },
   error: { padding: '24px', color: '#de350b', background: '#ffebe6', borderRadius: '8px', margin: '16px' },
+  formError: { color: '#de350b', fontSize: '12px', background: '#ffebe6', padding: '8px 12px', borderRadius: '4px', marginBottom: '16px' },
 };
