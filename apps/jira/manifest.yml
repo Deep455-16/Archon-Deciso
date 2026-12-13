@@ -1,0 +1,99 @@
+modules:
+  jira:issuePanel:
+    - key: archon-deciso-issue-panel
+      resource: issue-panel
+      resolver:
+        function: archonResolver
+      title: "Archon-Deciso: Decision Intelligence"
+      icon: https://cdn-icons-png.flaticon.com/512/3063/3063971.png
+  jira:globalPage:
+    - key: archon-deciso-global-page
+      resource: global-page
+      resolver:
+        function: archonResolver
+      title: "Archon-Deciso"
+      icon: https://cdn-icons-png.flaticon.com/512/3063/3063971.png
+  rovo:agent:
+    - key: archon-deciso-rovo
+      name: "Archon-Deciso Agent"
+      description: "Autonomous engineering decision intelligence for architectural governance, change analysis, and compliance verification."
+      icon: https://cdn-icons-png.flaticon.com/512/3063/3063971.png
+      prompt: |
+        You are Archon-Deciso. Use your actions to look up engineering decisions and check Jira tickets against them.
+        Cite decision IDs. Say when no recorded decision applies. You cannot approve decisions or exceptions.
+      actions:
+        - ask-search
+        - ask-decision
+        - ask-ticket
+  action:
+    - key: ask-search
+      name: Search decisions
+      function: askSearch
+      description: Search recorded decisions
+      actionVerb: GET
+      inputs:
+        query:
+          title: Search words
+          type: string
+          required: true
+          description: Search words
+    - key: ask-decision
+      name: Get decision
+      function: askDecision
+      description: Get one decision by ID
+      actionVerb: GET
+      inputs:
+        decisionId:
+          title: Decision ID
+          type: string
+          required: true
+          description: Decision ID
+    - key: ask-ticket
+      name: Check ticket
+      function: askTicket
+      description: Check a Jira ticket against decisions
+      actionVerb: GET
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: Jira issue key
+  function:
+    - key: archonResolver
+      handler: index.handler
+    - key: askSearch
+      handler: index.askSearch
+    - key: askDecision
+      handler: index.askDecision
+    - key: askTicket
+      handler: index.askTicket
+    - key: driftCheckTrigger
+      handler: index.decisionDriftCheckTrigger
+  trigger:
+    - key: decision-drift-check
+      function: driftCheckTrigger
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+
+resources:
+  - key: issue-panel
+    path: static/issue-panel/build
+  - key: global-page
+    path: static/global-page/build
+
+app:
+  id: ari:cloud:ecosystem::app/54957888-22bd-49c0-aa68-194f7eb8ed9e
+  runtime:
+    name: nodejs22.x
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - write:jira-work
+    - storage:app
+  content:
+    styles: ["unsafe-inline"]
+    scripts: ["unsafe-eval"]

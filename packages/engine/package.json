@@ -1,0 +1,29 @@
+{
+  "name": "@decision-intelligence/engine",
+  "version": "0.1.0",
+  "description": "Framework-free pure TypeScript governance engine: typed transitive graph, Gate A direction-aware change classifier, Gate B @adrkit/evaluator Pass 0 adapter, BM25 retrieval, lifecycle/quorum, time-boxed exceptions, what-if, as-of, and hash-chained audit ledger.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@adrkit/core": "0.20.1",
+    "@adrkit/evaluator": "0.20.1",
+    "semver": "^7.6.3"
+  },
+  "devDependencies": {
+    "@types/semver": "^7.5.8"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "name": "@decision-intelligence/jira-app",
+  "version": "0.1.0",
+  "description": "Archon-Deciso Forge app for Jira - Autonomous Engineering Decision Intelligence",
+  "type": "module",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && npm run build:ui",
+    "build:ui": "UI=issue-panel vite build && UI=global-page vite build",
+    "dev": "vite build --config vite.config.ts --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "lint": "eslint src --ext .ts,.tsx",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "forge:lint": "forge lint",
+    "forge:deploy": "forge deploy",
+    "forge:tunnel": "forge tunnel",
+    "forge:register": "forge register",
+    "forge:install": "forge install"
+  },
+  "dependencies": {
+    "@decision-intelligence/engine": "^0.1.0",
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/events": "^3.0.12",
+    "@forge/kvs": "^2.1.4",
+    "@forge/resolver": "^2.0.2",
+    "@forge/ui": "^1.11.4",
+    "@xyflow/react": "^12.3.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@forge/cli": "^11.0.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.0.0",
+    "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.2.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "esbuild": "^0.24.0",
+    "jsdom": "^25.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^5.4.0",
+    "vitest": "^2.1.0"
+  }
+}
