@@ -25,6 +25,7 @@ modules:
         - ask-search
         - ask-decision
         - ask-ticket
+        - ask-whatif
   action:
     - key: ask-search
       name: Search decisions
@@ -59,7 +60,20 @@ modules:
           type: string
           required: true
           description: Jira issue key
+    - key: ask-whatif
+      name: Simulate removal
+      function: askWhatIf
+      description: Simulate removing a decision and list tickets whose verdict changes
+      actionVerb: GET
+      inputs:
+        decisionId:
+          title: Decision ID
+          type: string
+          required: true
+          description: Decision ID such as DEC-002
   function:
+    - key: askWhatIf
+      handler: index.askWhatIf
     - key: archonResolver
       handler: index.handler
     - key: askSearch

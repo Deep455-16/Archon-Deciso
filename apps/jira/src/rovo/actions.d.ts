@@ -8,4 +8,5 @@ export declare function askTicket(p: any): Promise<{
     verdict: any;
     findings: any;
 }>;
+export declare function askWhatIf(p: any): Promise<any>;
 //# sourceMappingURL=actions.d.ts.map

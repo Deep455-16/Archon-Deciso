@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { invoke } from '@forge/bridge';
+import { invoke, rovo } from '@forge/bridge';
 
 interface WhatIfResult {
   proposal: {
@@ -123,6 +123,11 @@ export function WhatIfSimulator({ decisions, graphData, onRefresh, loading, erro
         </form>
       </div>
 
+      <button type="button" disabled={!proposal.decisionId} style={{ margin: 16 }}
+        onClick={() => rovo.open({ type: 'forge', agentName: 'Archon-Deciso Agent', agentKey: 'archon-deciso-rovo',
+          prompt: 'Run a what-if for removing decision ' + proposal.decisionId + '. Explain which tickets change verdict and the risks. My note: ' + proposal.summary })}>
+        Ask Rovo about removing this decision
+      </button>
       {result && (
         <div style={styles['resultSection']}>
           <h3 style={styles['subTitle']}>Simulation Results</h3>

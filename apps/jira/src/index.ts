@@ -19,4 +19,4 @@ export {
   revokeException,
   extendException,
 } from './rovo/index';
-export { askSearch, askDecision, askTicket } from './rovo/actions';
+export { askSearch, askDecision, askTicket, askWhatIf } from './rovo/actions';

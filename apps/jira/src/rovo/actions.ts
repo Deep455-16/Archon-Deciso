@@ -18,3 +18,8 @@ export async function askTicket(p: any) {
   await saveStore(store);
   return { verdict: result.overallVerdict, findings: result.findings };
 }
+
+export async function askWhatIf(p: any) {
+  const store: any = await loadStore();
+  return await store.simulateWhatIf({ decisionId: p.decisionId, action: 'remove', summary: 'Asked in Rovo' });
+}
