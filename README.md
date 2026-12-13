@@ -1,541 +1,117 @@
-# ⚡ ARCHON-DECISO
-### Autonomous Engineering Decision Intelligence
+<div align="center">
 
-<p align="center">
-  **Your architecture has rules. Your code should know them.**
-</p>
+# ⚡ Archon-Deciso
 
-<p align="center">
-  An intelligent engineering governance platform that connects architectural decisions with real-world software changes — detecting conflicts, tracing dependencies, and preventing architectural drift.
-</p>
+### Your architecture has rules. Your changes should know them.
 
-<p align="center">
-  ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-  ![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
-  ![Atlassian Forge](https://img.shields.io/badge/Atlassian_Forge-1868DB?style=for-the-badge&logo=atlassian&logoColor=white)
-  ![Rovo](https://img.shields.io/badge/Atlassian_Rovo-6554C0?style=for-the-badge)
-  ![Vitest](https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)
-</p>
+Engineering decision intelligence for Jira, built on Atlassian Forge for **Codegeist 2026**.
 
-<p align="center">
-  <a href="https://github.com/Deep455-16/Archon-Deciso">Repository</a>
-  •
-  <a href="#-architecture">Architecture</a>
-  •
-  <a href="#-core-capabilities">Features</a>
-  •
-  <a href="#-getting-started">Get Started</a>
-</p>
+<img alt="Atlassian Forge" src="https://img.shields.io/badge/Atlassian_Forge-1868DB?style=for-the-badge&logo=atlassian&logoColor=white">
+<img alt="Rovo" src="https://img.shields.io/badge/Rovo_Agent-6554C0?style=for-the-badge">
+<img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
+<img alt="React" src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB">
+<img alt="Tests" src="https://img.shields.io/badge/tests-249_passing-2EA44F?style=for-the-badge">
+
+[The problem](#-the-problem) • [Features](#-features) • [How it works](#-how-it-works) • [Quick start](#-quick-start) • [Status](#-status)
+
+</div>
 
 ---
 
-## ◈ The Big Idea
+## 🚨 The problem
 
-Software architecture is not static.
+Teams decide things like *“payment services must not add Redis”*, write it down, and forget it. Months later a ticket asks for exactly that.
 
-Every new dependency, service integration, infrastructure change, or implementation decision can affect the architectural integrity of an entire system.
+**Archon-Deciso turns decisions into checkable constraints and raises them on the work itself.**
 
-Yet architectural decisions are commonly buried in documentation, disconnected from development workflows, and dependent on developers remembering constraints established months earlier.
+## ✨ Features
 
-**Archon-Deciso bridges that gap.**
+| | Feature | What you get |
+|:-:|---|---|
+| 🎫 | **Issue panel (Gate A)** | Checks a Jira ticket against recorded decisions and cites the decision ID |
+| 📋 | **Decision Registry** | Propose, approve and object to decisions |
+| 🕸️ | **Impact Cartographer** | Relationship graph of services, dependencies and decisions |
+| 🔮 | **What-If Studio** | See which tickets change verdict if a decision changes |
+| ⏱️ | **Exceptions & Audit** | Time-boxed exceptions and a SHA-256 hash-chained ledger |
+| ⚠️ | **Drift detection** | Surfaces completed work with unresolved governance gaps |
+| 🤖 | **Rovo agent** | Search decisions, check tickets, explore impact and list pending approvals |
 
-It transforms architectural decisions into structured, interconnected engineering constraints and evaluates changes against them.
+### Verdicts
 
-Instead of asking developers to remember every architectural rule, Archon-Deciso aims to make the engineering workflow itself decision-aware.
-
-<blockquote>
-  <b>From documenting architecture to actively governing architecture.</b>
-</blockquote>
-
----
-
-## 🚨 The Problem We're Solving
-
-| Traditional Engineering | With Archon-Deciso |
+| Verdict | Meaning |
 |---|---|
-| ADRs are stored as static documents. | Decisions become structured governance entities. |
-| Architectural conflicts are discovered during reviews. | Changes can be evaluated against existing constraints. |
-| Dependencies are difficult to trace. | Relationship graphs expose direct and transitive impact. |
-| Architectural drift goes unnoticed. | Temporal analysis identifies governance gaps. |
-| Decisions lack consistent traceability. | Hash-chained audit records preserve governance history. |
-| New architectural proposals are reviewed in isolation. | Gate B evaluates proposals against existing decisions. |
+| 🔴 `CONFIRMED_VIOLATION` | A deterministic rule is broken |
+| 🟠 `POTENTIAL_CONFLICT` | A human should look |
+| 🟢 `ALIGNED` | Consistent with the decision |
+| ⚪ `NOT_GOVERNED` | No recorded decision applies |
 
----
-
-## ✨ Core Capabilities
-
-### 🧠 1. Dual-Gate Decision Intelligence
-
-Two complementary evaluation systems govern the engineering lifecycle.
-
-**GATE A — Engineering Change Evaluation**
-
-Evaluates implementation changes against existing architectural decisions.
-
-- Change and dependency extraction.
-- Intent classification.
-- Decision retrieval.
-- Graph-based constraint propagation.
-- Violation and conflict classification.
-
-**GATE B — Architectural Decision Evaluation**
-
-Evaluates proposed architectural decisions against the existing decision corpus.
-
-- ADRKit integration.
-- Decision consistency evaluation.
-- Conflict identification.
-- Escalation support.
-
-The distinction is fundamental:
-
-> Gate A asks: *Does this code change violate an existing decision?*
-
-> Gate B asks: *Should this architectural decision be accepted in the first place?*
-
-### 🕸️ 2. Architectural Relationship Graph
-
-Architecture is more than a collection of independent decisions.
-
-Archon-Deciso models relationships between decisions, services, dependencies, and governed subjects.
-
-Capabilities include:
-
-- Breadth-first graph traversal.
-- Direct and transitive relationship analysis.
-- Dependency propagation.
-- Governed-subject resolution.
-- Architectural blast-radius analysis.
-
-**Propagation modes:** `self` · `dependents` · `dependencies` · `both`
-
-### ⚖️ 3. Deterministic Conflict Detection
-
-Not every architectural concern should be treated equally.
-
-Archon-Deciso distinguishes confirmed violations from potential conflicts and aligned changes.
-
-| Verdict | Interpretation |
-|---|---|
-| 🔴 `CONFIRMED_VIOLATION` | A deterministic constraint has been violated. |
-| 🟠 `POTENTIAL_CONFLICT` | A possible architectural conflict requires review. |
-| 🟢 `ALIGNED` | The change is consistent with applicable decisions. |
-| ⚪ `NOT_GOVERNED` | No applicable decision was identified. |
-
-The evaluation model uses deterministic, structural, and retrieval-based evidence classifications.
-
-### ⏳ 4. Decision Lifecycle Governance
-
-Architectural decisions evolve as systems evolve.
-
-Archon-Deciso supports a controlled lifecycle:
-
-`DRAFT → PROPOSED → IN REVIEW → APPROVED`
-
-Approved decisions can subsequently be superseded, reversed, or archived.
-
-Governance features include:
-
-- Approval quorum.
-- Governance tiers.
-- SLA tracking.
-- Human overrides.
-- Decision history.
-
-### 🔍 5. What-If Simulation
-
-What happens if an architectural decision changes?
-
-The simulation engine evaluates potential consequences of modifying or superseding decisions, including affected relationships and potential blast radius.
-
-### 🛡️ 6. Exception Management
-
-Engineering teams sometimes need to deviate from architectural policy.
-
-Archon-Deciso supports:
-
-- Time-bound exceptions.
-- Expiry tracking.
-- Exception sweeps.
-- Human approval and override.
-- Governance-aware evaluation.
-
-### 📊 7. Temporal Analysis & Drift Detection
-
-Architectural compliance must be evaluated over time, not just at a single moment.
-
-The temporal layer identifies governance conditions such as:
-
-- Changes without associated Gate A evaluation.
-- Expired exceptions.
-- Unresolved architectural violations.
-
-### 🔐 8. Tamper-Evident Audit Ledger
-
-Governance actions should be traceable.
-
-Archon-Deciso implements SHA-256 hash-chained audit entries to provide a tamper-evident record of recorded events.
-
-Documented event categories include:
-
-- Decision lifecycle changes.
-- Gate A and Gate B evaluations.
-- Exception operations.
-- What-if simulations.
-- Sample data operations.
-
----
-
-## 🏗️ Architecture
-
-Archon-Deciso separates its reusable decision engine from its Atlassian application layer.
+## 🧭 How it works
 
 ```mermaid
-flowchart TB
-    A["Engineering Ecosystem"] --> B["Evidence & Decision Context"]
-
-    B --> C["Change Extraction"]
-    B --> D["Decision Retrieval"]
-
-    C --> E["GATE A: Change Evaluation"]
-    D --> F["GATE B: Decision Evaluation"]
-
-    E --> G["Governance & Decision Engine"]
-    F --> G
-
-    G --> H["Relationship Graph"]
-    G --> I["Lifecycle Management"]
-    G --> J["Constraint Evaluation"]
-
-    H --> K["Temporal Analysis"]
-    I --> K
-    J --> K
-
-    K --> L["Audit Ledger & Drift Detection"]
-
-    L --> M["Atlassian Forge"]
-
-    M --> N["Jira Interface"]
-    M --> O["Rovo Agent"]
-    M --> P["Global Decision Registry"]
+flowchart LR
+    T["Jira ticket"] --> A["Gate A<br/>change check"]
+    P["Proposed decision"] --> B["Gate B<br/>decision check"]
+    A --> E["Decision engine<br/>rules · graph · BM25"]
+    B --> E
+    E --> S[("Forge storage")]
+    E --> UI["Issue panel and<br/>global page"]
+    E --> R["Rovo agent"]
 ```
 
-### Architectural Layers
+**Design principles:** deterministic first, every verdict explained, humans approve, and the Rovo agent cannot approve anything.
 
-| Layer | Responsibility |
-|---|---|
-| Evidence Layer | Extracts engineering changes and decision context. |
-| Evaluation Layer | Executes Gate A and Gate B. |
-| Graph Layer | Resolves architectural relationships and dependencies. |
-| Governance Layer | Manages decisions, approvals, and exceptions. |
-| Temporal Layer | Evaluates historical and current governance states. |
-| Audit Layer | Records traceable governance events. |
-| Integration Layer | Exposes functionality through Jira and Rovo. |
+## 🎬 Try the demo scenario
 
----
+The app loads clearly marked `[SAMPLE]` decisions on first use.
 
-## 🧬 Technology Stack
+1. Create a ticket: **“Introduce Redis caching into the payment processing service”**.
+2. Open it and check the panel against **DEC-002**.
+3. Ask the **Archon-Deciso Agent** in Rovo to check the same ticket.
+4. Run a what-if for removing DEC-002.
 
-<p align="center">
-  <img src="https://skillicons.dev/icons?i=typescript,nodejs,react,vite,git" alt="Technology stack" />
-</p>
+## 🚀 Quick start
 
-| Component | Technology |
-|---|---|
-| Core engine | TypeScript |
-| Runtime | Node.js |
-| Architectural decision framework | ADRKit |
-| Decision evaluator | `@adrkit/evaluator` |
-| Retrieval | BM25 |
-| Governance | Custom deterministic rule engine |
-| Relationship analysis | Custom graph engine |
-| Audit integrity | SHA-256 |
-| Testing | Vitest |
-| Application platform | Atlassian Forge |
-| AI integration | Atlassian Rovo |
-| Graph visualization | React Flow (`@xyflow/react`) |
-
-**Key ADRKit dependencies:**
-
-- `@adrkit/core@0.20.1`
-- `@adrkit/evaluator@0.20.1`
-
----
-
-## 🗂️ Project Structure
-
-```text
-Archon-Deciso/
-│
-├── packages/
-│   └── engine/
-│       ├── src/
-│       │   ├── model/
-│       │   ├── graph/
-│       │   ├── extract/
-│       │   ├── retrieval/
-│       │   ├── rules/
-│       │   ├── classify/
-│       │   ├── adrkit/
-│       │   ├── governance/
-│       │   ├── temporal/
-│       │   ├── whatif/
-│       │   ├── audit/
-│       │   ├── tools/
-│       │   └── sample/
-│       │
-│       ├── test/
-│       └── package.json
-│
-├── apps/
-│   └── jira/
-│       ├── src/
-│       ├── static/
-│       │   ├── issue-panel/
-│       │   └── global-page/
-│       ├── manifest.yml
-│       └── package.json
-│
-├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── DIFFERENTIATION.md
-│   ├── TECH_STACK.md
-│   ├── TRACEABILITY.md
-│   └── VERIFICATION.md
-│
-└── README.md
-```
-
-*This is a conceptual overview of the principal modules; refer to the repository for the exact current file layout.*
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js and npm.
-- Git.
-- Atlassian account with Jira access.
-- Atlassian Forge CLI.
-
-### 1. Clone the repository
+**You need:** Node.js 24+, the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/) and a Jira Cloud site. Rovo features need a site with Rovo.
 
 ```bash
 git clone https://github.com/Deep455-16/Archon-Deciso.git
-
 cd Archon-Deciso
-```
-
-### 2. Install dependencies
-
-```bash
 npm install
-```
-
-### 3. Build the decision engine
-
-```bash
-cd packages/engine
-
 npm run build
-```
-
-### 4. Run tests
-
-```bash
 npm test
-```
 
-### 5. Configure the Forge application
-
-```bash
-cd ../../apps/jira
-
+cd apps/jira
 forge login
-```
-
-### 6. Validate and deploy
-
-```bash
-forge lint
+forge register        # first time, to use your own app ID
 forge deploy
 forge install
 ```
 
-Follow the Forge CLI prompts to select your development environment and Jira site.
-
----
-
-## 🧪 Testing & Verification
-
-The documented engine test suite contains **150 tests across 8 suites**.
-
-| Test Area | Tests |
-|---|---:|
-| Retrieval | 14 |
-| Exceptions | 13 |
-| Intent classification | 27 |
-| Governance | 42 |
-| Graph | 11 |
-| Constraint rules | 19 |
-| Classification | 13 |
-| Temporal analysis | 11 |
-| **Total** | **150** |
-
-Testing covers:
-
-- Graph traversal and propagation.
-- BM25 retrieval.
-- Intent classification.
-- Constraint evaluation.
-- Decision lifecycle transitions.
-- Governance quorum and SLA.
-- Exception management.
-- Gate A verdict classification.
-- Temporal analysis and drift detection.
-
-These figures reflect the documented engine test suite; integration and production behavior require separate verification.
-
----
-
-## 🔌 Atlassian Integration
-
-Archon-Deciso is designed to bring architectural decision intelligence into the engineering tools teams already use.
-
-### Jira
-
-The Forge application provides:
-
-- Issue-level decision intelligence interface.
-- Global decision intelligence page.
-- Resolver functions.
-- Decision-related application workflows.
-
-### Rovo
-
-Rovo provides a conversational interface for interacting with the decision engine.
-
-The documented tool layer supports operations involving:
-
-- Architectural decision search.
-- Decision retrieval.
-- Decision context exploration.
-- Preflight evaluation.
-- Engineering change checks.
-
-The long-term objective is to make architectural governance accessible directly within the development workflow.
-
----
-
-## 💡 Example: Catching an Architectural Violation
-
-Imagine a payment platform with the following approved decisions:
-
-| Decision | Constraint |
-|---|---|
-| `DEC-001` | PostgreSQL is approved for payment persistence. |
-| `DEC-002` | Redis must not be introduced into payment services. |
-| `DEC-003` | Payment records must not be removed through TTL-based purging. |
-
-A developer introduces Redis into the payment-processing service.
-
-**What happens?**
+## 🗂️ Project layout
 
 ```text
-       CODE CHANGE
-            │
-            ▼
-    CHANGE EXTRACTION
-            │
-            ▼
-    INTENT CLASSIFICATION
-            │
-            ▼
-     DECISION RETRIEVAL
-            │
-            ▼
-      GRAPH ANALYSIS
-            │
-            ▼
-    CONSTRAINT EVALUATION
-            │
-            ▼
-   🔴 CONFIRMED VIOLATION
-            │
-            ▼
-   EXPLAINABLE EVIDENCE
+packages/engine    Pure TypeScript decision engine
+apps/jira          Forge app: issue panel, global page, Rovo agent
+apps/bitbucket     Pull request advisory check
+docs               Architecture, verification and traceability notes
 ```
 
-Instead of relying on someone remembering an architectural rule, the engine can identify the conflict using the governing decision and its associated evidence.
+## 📌 Status
 
----
-
-## 🧭 Development Roadmap
-
-| Area | Direction |
+| Area | State |
 |---|---|
-| Jira integration | Deeper issue-to-decision workflows |
-| Rovo | Expanded conversational governance actions |
-| Code integrations | Pull-request and repository change analysis |
-| Decision ingestion | Confluence and Markdown ADR imports |
-| Persistence | Robust storage and migration workflows |
-| Visualization | Expanded architectural graph and drift dashboards |
-| Performance | Retrieval caching and graph optimization |
-| Enterprise readiness | Security, tenant isolation, and integration hardening |
+| Engine | ✅ 156 tests passing |
+| Jira app | ✅ 90 tests passing, running on a development site |
+| Bitbucket PR check | 🧪 Code with 3 tests; **not yet registered or deployed**. Advisory only |
 
-*Roadmap items represent future development directions, not necessarily completed functionality.*
+Automated tests do not replace end-to-end checks on a live Atlassian site.
 
 ---
 
-## 🧠 Design Philosophy
+<div align="center">
 
-Archon-Deciso is built around five principles:
+**Architecture shouldn’t just be documented. It should be checked.**
 
-1. **Deterministic First** — Critical governance should rely on explicit rules and evidence.
-2. **Explainability** — Every verdict should have a traceable reason.
-3. **Human in the Loop** — Ambiguous conflicts and exceptions should support human review.
-4. **Temporal Awareness** — Decisions must be understood in the context of their lifecycle.
-5. **Engineering Integration** — Governance should exist within development workflows, not in disconnected documentation.
+Built by [Deep Mundra](https://github.com/Deep455-16)
 
----
-
-## 📌 Project Status
-
-Archon-Deciso has an implemented TypeScript decision engine and a Forge-based Jira application deployed to a development environment.
-
-The documented engine includes graph analysis, dual-gate evaluation, lifecycle governance, exceptions, temporal analysis, what-if simulation, and audit functionality.
-
-End-to-end Jira workflows, complete Rovo execution, persistent state behavior, and production readiness remain areas for continued verification.
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome.
-
-When extending Archon-Deciso:
-
-- Preserve the separation between engine and application layers.
-- Add tests for new governance logic.
-- Keep evaluation results explainable.
-- Maintain deterministic behavior for confirmed violations.
-- Update documentation alongside implementation changes.
-
----
-
-## 🏆 Built for Codegeist 2026
-
-**Archon-Deciso — Autonomous Engineering Decision Intelligence**
-
-Repository: [Deep455-16/Archon-Deciso](https://github.com/Deep455-16/Archon-Deciso)
-
----
-
-<p align="center">
-  <b>Architecture shouldn't just be documented. It should be enforced, understood, and continuously evaluated.</b>
-</p>
-
-<p align="center">
-  ⚡ <b>ARCHON-DECISO</b> — Making engineering decisions intelligent.
-</p>
+</div>
