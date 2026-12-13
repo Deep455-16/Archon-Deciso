@@ -114,6 +114,24 @@ export class GovernanceEngineStore {
     return [...this.principals.values()].sort((a, b) => a.id.localeCompare(b.id));
   }
 
+  public registerHumanPrincipal(id: string, displayName = id): PrincipalRecord {
+    const cleanId = id.trim();
+    if (!cleanId) throw new Error('A Jira accountId is required to register a human principal.');
+    const existing = this.principals.get(cleanId);
+    if (existing?.kind === 'team') {
+      throw new Error(`Principal "${cleanId}" is already registered as a team.`);
+    }
+    const principal: PrincipalRecord = {
+      ...existing,
+      id: cleanId,
+      displayName: displayName.trim() || cleanId,
+      kind: 'human',
+      active: true,
+    };
+    this.principals.set(cleanId, principal);
+    return principal;
+  }
+
   public listDecisions(): readonly DecisionRecord[] {
     return [...this.decisions.values()].sort((a, b) => a.id.localeCompare(b.id));
   }
@@ -1082,17 +1100,17 @@ export class GovernanceEngineStore {
     subjectId: string;
     reason: string;
     requestedBy: string;
+    approvedBy: string;
     maxDays: number;
   }): Promise<ExceptionRecord> {
     const nowIso = new Date().toISOString();
     const expiresAtIso = new Date(Date.now() + params.maxDays * 24 * 60 * 60 * 1000).toISOString();
-    const approvedBy = 'system:api'; // In real implementation, this would be the current user
 
     const result = this.grantException({
       subjectId: params.subjectId,
       decisionId: params.decisionId,
       requestedBy: params.requestedBy,
-      approvedBy,
+      approvedBy: params.approvedBy,
       reason: params.reason,
       createdAtIso: nowIso,
       expiresAtIso,
@@ -1104,14 +1122,18 @@ export class GovernanceEngineStore {
   /**
    * Revoke exception via resolver
    */
-  public async revokeException(exceptionId: string, revocationReason: string): Promise<void> {
+  public async revokeException(exceptionId: string, revocationReason: string, actorId: string): Promise<void> {
     const nowIso = new Date().toISOString();
     const exception = this.exceptions.find(e => e.id === exceptionId);
     if (!exception) throw new Error(`Exception ${exceptionId} not found`);
+    const decision = this.decisions.get(exception.decisionId);
+    if (!decision || !isAuthorizedDecisionReviewer(actorId, decision, this.listPrincipals())) {
+      throw new Error(`Principal "${actorId}" is not authorized to revoke ${exceptionId}.`);
+    }
 
     const updatedExceptions = this.exceptions.map(e =>
       e.id === exceptionId
-        ? { ...e, status: 'revoked' as const, revokedAt: nowIso, revokedBy: 'system:api', revocationReason }
+        ? { ...e, status: 'revoked' as const, revokedAt: nowIso, revokedBy: actorId, revocationReason }
         : e
     );
     this.exceptions = updatedExceptions;
@@ -1136,10 +1158,14 @@ export class GovernanceEngineStore {
   /**
    * Extend exception via resolver
    */
-  public async extendException(exceptionId: string, extensionDays: number): Promise<void> {
+  public async extendException(exceptionId: string, extensionDays: number, actorId: string): Promise<void> {
     const nowIso = new Date().toISOString();
     const exception = this.exceptions.find(e => e.id === exceptionId);
     if (!exception) throw new Error(`Exception ${exceptionId} not found`);
+    const decision = this.decisions.get(exception.decisionId);
+    if (!decision || !isAuthorizedDecisionReviewer(actorId, decision, this.listPrincipals())) {
+      throw new Error(`Principal "${actorId}" is not authorized to extend ${exceptionId}.`);
+    }
 
     const newExpiresAt = new Date(exception.expiresAt).getTime() + extensionDays * 24 * 60 * 60 * 1000;
     const newExpiresAtIso = new Date(newExpiresAt).toISOString();
@@ -1180,6 +1206,8 @@ export class GovernanceEngineStore {
     reversibility: 'two-way-door' | 'one-way-door' | 'unknown';
     blastRadius: 'component' | 'org' | 'team' | 'cross-team';
     owner: string;
+    approvers: readonly string[];
+    affects: Array<{ type: 'path' | 'entity' | 'package'; pattern: string; negate?: boolean }>;
     constraints: Array<{
       id: string;
       polarity: 'forbid' | 'require';
@@ -1211,7 +1239,7 @@ export class GovernanceEngineStore {
           quote: c.quote,
           recommendation: c.recommendation,
         })),
-        affects: [],
+        affects: params.affects,
         supersedes: [],
         version: 1,
         date: nowIso.slice(0, 10),
@@ -1225,7 +1253,7 @@ export class GovernanceEngineStore {
         deciders: [],
         consulted: [],
         informed: [],
-        approvers: [],
+        approvers: params.approvers,
         relatesTo: [],
         conflictsWith: [],
         sourceUrl: '',
@@ -1241,7 +1269,6 @@ export class GovernanceEngineStore {
       },
       provenance: {
         authoredBy: 'human',
-        ratifiedBy: params.owner,
       },
     };
 
@@ -1249,11 +1276,18 @@ export class GovernanceEngineStore {
   }
 
   /**
-   * Approve a decision
+   * Approve a decision and ratify if quorum met
    */
-  public async approveDecision(decisionId: string, approver: string): Promise<void> {
+  public async approveDecision(decisionId: string, approver: string): Promise<{ ratified: boolean }> {
     const nowIso = new Date().toISOString();
-    this.voteApproveProposal(decisionId, approver, nowIso);
+    this.registerHumanPrincipal(approver);
+    const voted = this.voteApproveProposal(decisionId, approver, nowIso);
+    const eligibility = checkRatificationEligibility(voted);
+    if (eligibility.eligible) {
+      this.ratifyProposal(decisionId, approver, nowIso);
+      return { ratified: true };
+    }
+    return { ratified: false };
   }
 
   /**
@@ -1261,6 +1295,7 @@ export class GovernanceEngineStore {
    */
   public async objectDecision(decisionId: string, objector: string, reason: string): Promise<void> {
     const nowIso = new Date().toISOString();
+    this.registerHumanPrincipal(objector);
     this.raiseProposalObjection({ decisionId, actorId: objector, summary: reason, nowIso });
   }
 

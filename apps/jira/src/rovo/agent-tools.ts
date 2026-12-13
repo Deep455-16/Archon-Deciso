@@ -253,17 +253,20 @@ interface GrantExceptionInput {
   subjectId: string;
   reason: string;
   requestedBy: string;
+  approvedBy: string;
   maxDays?: number;
 }
 
 export const grantException = defineTool<GrantExceptionInput, Record<string, unknown>, Record<string, never>>({
-  run: async ({ decisionId, subjectId, reason, requestedBy, maxDays = 30 }) => {
+  run: async ({ decisionId, subjectId, reason, requestedBy, approvedBy, maxDays = 30 }) => {
     const store = await getEngineStore();
+    store.registerHumanPrincipal(approvedBy);
     const exception = await store.grantExceptionResolver({
       decisionId,
       subjectId,
       reason,
       requestedBy,
+      approvedBy,
       maxDays,
     });
     return {
@@ -290,12 +293,13 @@ export const grantException = defineTool<GrantExceptionInput, Record<string, unk
 // Revoke an active exception
 interface RevokeExceptionInput {
   exceptionId: string;
+  actorId: string;
 }
 
 export const revokeException = defineTool<RevokeExceptionInput, Record<string, unknown>, Record<string, never>>({
-  run: async ({ exceptionId }) => {
+  run: async ({ exceptionId, actorId }) => {
     const store = await getEngineStore();
-    await store.revokeException(exceptionId, 'Revoked via Rovo agent');
+    await store.revokeException(exceptionId, 'Revoked via Rovo agent', actorId);
     return { text: `Exception ${exceptionId} revoked`, completed: true };
   },
 });
@@ -304,12 +308,13 @@ export const revokeException = defineTool<RevokeExceptionInput, Record<string, u
 interface ExtendExceptionInput {
   exceptionId: string;
   extensionDays: number;
+  actorId: string;
 }
 
 export const extendException = defineTool<ExtendExceptionInput, Record<string, unknown>, Record<string, never>>({
-  run: async ({ exceptionId, extensionDays }) => {
+  run: async ({ exceptionId, extensionDays, actorId }) => {
     const store = await getEngineStore();
-    await store.extendException(exceptionId, extensionDays);
+    await store.extendException(exceptionId, extensionDays, actorId);
     return { text: `Exception ${exceptionId} extended by ${extensionDays} days`, completed: true };
   },
 });

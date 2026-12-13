@@ -1,20 +1,28 @@
 import Resolver from '@forge/resolver';
 import type { Request } from '@forge/resolver';
 import { GovernanceEngineStore } from '@decision-intelligence/engine';
-import { loadStore, saveStore, fetchIssue } from './jira-store';
+import { loadStore, saveStore, fetchIssue, getRevision } from './jira-store';
 
 const resolver = new Resolver();
 
 // Engine state is loaded from Forge storage on each invocation
 let engineStore: GovernanceEngineStore | null = null;
 let ledgerAtLoad = 0;
+let revisionAtLoad = 0;
 
 async function getEngineStore(): Promise<GovernanceEngineStore> {
   if (!engineStore) {
     engineStore = await loadStore();
     ledgerAtLoad = engineStore.listLedger().length;
+    revisionAtLoad = await getRevision();
   }
   return engineStore;
+}
+
+function getActorId(req: Request<any>): string {
+  // Identify actor ONLY from Forge resolver context accountId, never from form input
+  const context = (req as any).context ?? {};
+  return context.accountId ?? 'system:unknown';
 }
 
 // Global page resolvers
@@ -136,30 +144,35 @@ resolver.define<{ issueKey: string }, any>('getIssueContext', async (req: Reques
 
 // Exception management resolvers
 resolver.define<{ decisionId: string; subjectId: string; reason: string; requestedBy: string; maxDays: number }, any>('grantException', async (req: Request<{ decisionId: string; subjectId: string; reason: string; requestedBy: string; maxDays: number }>) => {
+  const actorId = getActorId(req);
   const store = await getEngineStore();
   const decision: any = store.getDecision(req.payload.decisionId);
-  if (!decision?.title?.startsWith('[SAMPLE]')) throw new Error('Real decisions need a real approver (not built yet)');
+  if (!decision) throw new Error(`Decision "${req.payload.decisionId}" not found.`);
+  // Register the approver (actor) as an active human principal
+  store.registerHumanPrincipal(actorId);
   const exception = store.grantException({
     decisionId: req.payload.decisionId,
     subjectId: req.payload.subjectId.trim(),
     reason: req.payload.reason,
     requestedBy: req.payload.requestedBy,
-    approvedBy: '@maya-chen',
+    approvedBy: actorId,
     createdAtIso: new Date().toISOString(),
     expiresAtIso: new Date(Date.now() + Number(req.payload.maxDays) * 86400000).toISOString(),
   }).exception;
   return exception;
 });
 
-resolver.define<{ exceptionId: string }, any>('revokeException', async (req: Request<{ exceptionId: string }>) => {
+resolver.define<{ exceptionId: string; revocationReason: string }, any>('revokeException', async (req: Request<{ exceptionId: string; revocationReason: string }>) => {
+  const actorId = getActorId(req);
   const store = await getEngineStore();
-  await store.revokeException(req.payload.exceptionId, 'Revoked via UI');
+  await store.revokeException(req.payload.exceptionId, req.payload.revocationReason, actorId);
   return { success: true };
 });
 
 resolver.define<{ exceptionId: string; extensionDays: number }, any>('extendException', async (req: Request<{ exceptionId: string; extensionDays: number }>) => {
+  const actorId = getActorId(req);
   const store = await getEngineStore();
-  await store.extendException(req.payload.exceptionId, req.payload.extensionDays);
+  await store.extendException(req.payload.exceptionId, req.payload.extensionDays, actorId);
   return { success: true };
 });
 
@@ -179,8 +192,11 @@ resolver.define<{
   reversibility: 'two-way-door' | 'one-way-door' | 'unknown';
   blastRadius: 'component' | 'org' | 'team' | 'cross-team';
   owner: string;
+  approvers: string[];
+  affects: Array<{ type: 'path' | 'entity' | 'package'; pattern: string; negate?: boolean }>;
   constraints: Array<{ id: string; type: string; target: string; rule: string; severity: string; pattern?: string }>;
 }, any>('proposeDecision', async (req) => {
+  const actorId = getActorId(req);
   const store = await getEngineStore();
   // Transform constraints to the format expected by the engine
   const engineConstraints = req.payload.constraints.map(c => ({
@@ -193,6 +209,11 @@ resolver.define<{
     recommendation: c.severity,
   }));
 
+  // Register approvers as active human principals
+  for (const approver of req.payload.approvers) {
+    store.registerHumanPrincipal(approver);
+  }
+
   const decision = await store.proposeDecision({
     id: req.payload.id,
     title: req.payload.title,
@@ -201,20 +222,24 @@ resolver.define<{
     reversibility: req.payload.reversibility,
     blastRadius: req.payload.blastRadius,
     owner: req.payload.owner,
+    approvers: req.payload.approvers,
+    affects: req.payload.affects,
     constraints: engineConstraints,
   });
   return decision;
 });
 
-resolver.define<{ decisionId: string; approver: string }, any>('approveDecision', async (req: Request<{ decisionId: string; approver: string }>) => {
+resolver.define<{ decisionId: string }, any>('approveDecision', async (req: Request<{ decisionId: string }>) => {
+  const actorId = getActorId(req);
   const store = await getEngineStore();
-  await store.approveDecision(req.payload.decisionId, req.payload.approver);
-  return { success: true };
+  const result = await store.approveDecision(req.payload.decisionId, actorId);
+  return { success: true, ratified: result.ratified };
 });
 
-resolver.define<{ decisionId: string; objector: string; reason: string }, any>('objectDecision', async (req: Request<{ decisionId: string; objector: string; reason: string }>) => {
+resolver.define<{ decisionId: string; reason: string }, any>('objectDecision', async (req: Request<{ decisionId: string; reason: string }>) => {
+  const actorId = getActorId(req);
   const store = await getEngineStore();
-  await store.objectDecision(req.payload.decisionId, req.payload.objector, req.payload.reason);
+  await store.objectDecision(req.payload.decisionId, actorId, req.payload.reason);
   return { success: true };
 });
 
@@ -263,6 +288,13 @@ export const handler = async (...args: any[]) => {
   engineStore = null;
   const response = await definitions(...args);
   const used = engineStore as GovernanceEngineStore | null;
-  if (used && used.listLedger().length !== ledgerAtLoad) await saveStore(used);
+  if (used) {
+    const currentRevision = await getRevision();
+    if (currentRevision === revisionAtLoad) {
+      await saveStore(used);
+    } else {
+      throw new Error('Concurrent modification detected: state was modified by another invocation. Please retry.');
+    }
+  }
   return response;
 };

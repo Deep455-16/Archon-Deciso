@@ -3,6 +3,7 @@ import api, { route } from '@forge/api';
 import { GovernanceEngineStore } from '@decision-intelligence/engine';
 
 const SIZE = 60000; // stay under the per-value storage limit
+const REVISION_KEY = 'state:revision';
 
 export async function loadStore(): Promise<GovernanceEngineStore> {
   const count = (await kvs.get('state:count')) as number | undefined;
@@ -18,10 +19,24 @@ export async function loadStore(): Promise<GovernanceEngineStore> {
 }
 
 export async function saveStore(store: GovernanceEngineStore): Promise<void> {
-  const json = JSON.stringify(store.exportSnapshot());
+  const snapshot = store.exportSnapshot();
+  const json = JSON.stringify(snapshot);
   const count = Math.ceil(json.length / SIZE);
-  for (let i = 0; i < count; i++) await kvs.set('state:' + i, json.slice(i * SIZE, (i + 1) * SIZE));
-  await kvs.set('state:count', count);
+
+  // Use transaction for atomic write with revision check
+  const txn = kvs.transact();
+  txn.set('state:count', count);
+  for (let i = 0; i < count; i++) {
+    txn.set('state:' + i, json.slice(i * SIZE, (i + 1) * SIZE));
+  }
+  // Check revision hasn't changed since load
+  txn.check(REVISION_KEY, { entityName: 'state', conditions: { equals: snapshot.ledger.length } });
+  txn.set(REVISION_KEY, snapshot.ledger.length, { entityName: 'state' });
+  await txn.execute();
+}
+
+export async function getRevision(): Promise<number> {
+  return (await kvs.get(REVISION_KEY)) as number ?? 0;
 }
 
 function toText(node: any): string {
