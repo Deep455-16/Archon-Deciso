@@ -1,30 +1,36 @@
 import type React from 'react';
 
 export const THEME = {
-  bgCanvas: '#090B10',
-  bgRail: '#0D1017',
-  bgSurface: '#131822',
-  bgSurfaceElevated: '#181F2C',
-  bgHover: '#1D2536',
-  bgInput: '#0B0E14',
-  border: 'rgba(255, 255, 255, 0.08)',
-  borderStrong: 'rgba(255, 255, 255, 0.16)',
-  borderAccent: 'rgba(99, 102, 241, 0.45)',
-  textPrimary: '#F3F4F6',
-  textSecondary: '#9CA3AF',
-  textMuted: '#6B7280',
-  accent: '#6366F1',
-  accentBright: '#818CF8',
-  accentSoft: 'rgba(99, 102, 241, 0.15)',
-  violet: '#8B5CF6',
-  cyan: '#06B6D4',
-  cyanSoft: 'rgba(6, 182, 212, 0.14)',
-  emerald: '#10B981',
-  emeraldSoft: 'rgba(16, 185, 129, 0.14)',
-  amber: '#F59E0B',
-  amberSoft: 'rgba(245, 158, 11, 0.14)',
-  red: '#EF4444',
-  redSoft: 'rgba(239, 68, 68, 0.14)',
+  bgCanvas: 'var(--ad-bg-canvas, #090B10)',
+  bgRail: 'var(--ad-bg-rail, #0D1017)',
+  bgSurface: 'var(--ad-bg-surface, #131822)',
+  bgSurfaceElevated: 'var(--ad-bg-surface-elevated, #181F2C)',
+  bgHover: 'var(--ad-bg-hover, #1D2536)',
+  bgInput: 'var(--ad-bg-input, #0B0E14)',
+  border: 'var(--ad-border, rgba(255, 255, 255, 0.08))',
+  borderStrong: 'var(--ad-border-strong, rgba(255, 255, 255, 0.16))',
+  borderAccent: 'var(--ad-border-accent, rgba(99, 102, 241, 0.45))',
+  textPrimary: 'var(--ad-text-primary, #F3F4F6)',
+  textSecondary: 'var(--ad-text-secondary, #9CA3AF)',
+  textMuted: 'var(--ad-text-muted, #6B7280)',
+  accent: 'var(--ad-accent, #6366F1)',
+  accentBright: 'var(--ad-accent-bright, #818CF8)',
+  accentSoft: 'var(--ad-accent-soft, rgba(99, 102, 241, 0.15))',
+  accentText: 'var(--ad-accent-text, #C7D2FE)',
+  violet: 'var(--ad-violet, #8B5CF6)',
+  cyan: 'var(--ad-cyan, #06B6D4)',
+  cyanSoft: 'var(--ad-cyan-soft, rgba(6, 182, 212, 0.14))',
+  cyanText: 'var(--ad-cyan-text, #67E8F9)',
+  emerald: 'var(--ad-emerald, #10B981)',
+  emeraldSoft: 'var(--ad-emerald-soft, rgba(16, 185, 129, 0.14))',
+  emeraldText: 'var(--ad-emerald-text, #6EE7B7)',
+  amber: 'var(--ad-amber, #F59E0B)',
+  amberSoft: 'var(--ad-amber-soft, rgba(245, 158, 11, 0.14))',
+  amberText: 'var(--ad-amber-text, #FCD34D)',
+  red: 'var(--ad-red, #EF4444)',
+  redSoft: 'var(--ad-red-soft, rgba(239, 68, 68, 0.14))',
+  redText: 'var(--ad-red-text, #FCA5A5)',
+  codeBg: 'var(--ad-code-bg, rgba(255, 255, 255, 0.06))',
 } as const;
 
 export interface UiActor {
@@ -210,7 +216,7 @@ export const SHARED_STYLES: Record<string, React.CSSProperties> = {
     borderRadius: '7px',
     border: '1px solid rgba(239, 68, 68, 0.4)',
     background: THEME.redSoft,
-    color: '#FCA5A5',
+    color: THEME.redText,
     fontSize: '12px',
     fontWeight: 600,
     cursor: 'pointer',
@@ -220,7 +226,7 @@ export const SHARED_STYLES: Record<string, React.CSSProperties> = {
     borderRadius: '7px',
     border: '1px solid rgba(16, 185, 129, 0.4)',
     background: THEME.emeraldSoft,
-    color: '#6EE7B7',
+    color: THEME.emeraldText,
     fontSize: '12px',
     fontWeight: 600,
     cursor: 'pointer',
@@ -254,11 +260,11 @@ export const SHARED_STYLES: Record<string, React.CSSProperties> = {
   code: {
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
     fontSize: '12px',
-    background: 'rgba(255, 255, 255, 0.06)',
+    background: THEME.codeBg,
     border: `1px solid ${THEME.border}`,
     padding: '2px 6px',
     borderRadius: '5px',
-    color: '#C7D2FE',
+    color: THEME.accentText,
   },
   badge: {
     display: 'inline-flex',
@@ -276,7 +282,7 @@ export const SHARED_STYLES: Record<string, React.CSSProperties> = {
     borderRadius: '8px',
     border: '1px solid rgba(239, 68, 68, 0.35)',
     background: THEME.redSoft,
-    color: '#FCA5A5',
+    color: THEME.redText,
     fontSize: '13px',
   },
   successBanner: {
@@ -284,7 +290,7 @@ export const SHARED_STYLES: Record<string, React.CSSProperties> = {
     borderRadius: '8px',
     border: '1px solid rgba(16, 185, 129, 0.35)',
     background: THEME.emeraldSoft,
-    color: '#6EE7B7',
+    color: THEME.emeraldText,
     fontSize: '13px',
   },
 };
@@ -294,22 +300,22 @@ export function statusBadgeStyle(status: string): React.CSSProperties {
     case 'Approved':
     case 'active':
     case 'ALIGNED':
-      return { background: THEME.emeraldSoft, color: '#6EE7B7', border: '1px solid rgba(16, 185, 129, 0.35)' };
+      return { background: THEME.emeraldSoft, color: THEME.emeraldText, border: '1px solid rgba(16, 185, 129, 0.35)' };
     case 'In Review':
     case 'Proposed':
     case 'pending':
-      return { background: THEME.accentSoft, color: '#A5B4FC', border: '1px solid rgba(99, 102, 241, 0.4)' };
+      return { background: THEME.accentSoft, color: THEME.accentText, border: '1px solid rgba(99, 102, 241, 0.4)' };
     case 'POTENTIAL_CONFLICT':
     case 'expired':
     case 'Superseded':
-      return { background: THEME.amberSoft, color: '#FCD34D', border: '1px solid rgba(245, 158, 11, 0.35)' };
+      return { background: THEME.amberSoft, color: THEME.amberText, border: '1px solid rgba(245, 158, 11, 0.35)' };
     case 'CONFIRMED_VIOLATION':
     case 'Reversed':
     case 'revoked':
     case 'rejected':
-      return { background: THEME.redSoft, color: '#FCA5A5', border: '1px solid rgba(239, 68, 68, 0.4)' };
+      return { background: THEME.redSoft, color: THEME.redText, border: '1px solid rgba(239, 68, 68, 0.4)' };
     default:
-      return { background: 'rgba(255, 255, 255, 0.06)', color: THEME.textSecondary, border: `1px solid ${THEME.border}` };
+      return { background: THEME.codeBg, color: THEME.textSecondary, border: `1px solid ${THEME.border}` };
   }
 }
 
@@ -318,4 +324,21 @@ export function formatShortDate(raw?: string): string {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return raw;
   return d.toISOString().slice(0, 10);
+}
+
+export function toSafeText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    if (typeof obj['summary'] === 'string') return obj['summary'];
+    if (typeof obj['message'] === 'string') return obj['message'];
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return '';
+    }
+  }
+  return String(value);
 }

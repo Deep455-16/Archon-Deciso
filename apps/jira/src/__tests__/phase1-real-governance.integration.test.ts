@@ -370,4 +370,48 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
     expect(dec?.review.approvals.sort()).toEqual(['acc-reviewer-1', 'acc-reviewer-2']);
     expect(overview.ledgerVerification.valid).toBe(true);
   });
+
+  it('Test 7 (Phase 2): evaluates PR diff adding ioredis to payment service via DEC-002 (advisory non-blocking) & exports governance snapshot', async () => {
+    const prRes = (await callResolver(
+      'evaluatePullRequestDiff',
+      {
+        prId: 77,
+        repositorySlug: 'payment-processing-service',
+        title: 'feat(payments): introduce ioredis cache',
+        unifiedDiff: [
+          'diff --git a/services/payment-processing/package.json b/services/payment-processing/package.json',
+          '--- a/services/payment-processing/package.json',
+          '+++ b/services/payment-processing/package.json',
+          '@@ -8,5 +8,6 @@',
+          '   "dependencies": {',
+          '     "pg": "^8.13.0",',
+          '+    "ioredis": "^5.4.1"',
+          '   }',
+        ].join('\n'),
+      },
+      'acc-proposer',
+    )) as {
+      advisoryMergeCheck: { success: boolean; verdict: string; citedDecisionIds: string[]; message: string };
+      markdownReport: string;
+      evaluation: {
+        overallVerdict: string;
+        groundedExplanation: { abstained: boolean; summary: string; citedDecisionIds: string[] };
+      };
+    };
+
+    expect(prRes.advisoryMergeCheck.success).toBe(true);
+    expect(prRes.advisoryMergeCheck.verdict).toBe('CONFIRMED_VIOLATION');
+    expect(prRes.advisoryMergeCheck.citedDecisionIds).toContain('DEC-002');
+    expect(prRes.markdownReport).toContain('Advisory Only — Merge Not Blocked');
+    expect(prRes.evaluation.groundedExplanation.summary).toContain('DEC-002');
+
+    const snapshot = (await callResolver('exportGovernanceSnapshot', {}, 'acc-proposer')) as {
+      format: string;
+      checksumSha256: string;
+      decisions: Array<{ id: string }>;
+    };
+    expect(snapshot.format).toBe('archon-deciso.governance-snapshot.v1');
+    expect(snapshot.checksumSha256.length).toBe(64);
+    expect(snapshot.decisions.some((d) => d.id === 'DEC-002')).toBe(true);
+  });
 });

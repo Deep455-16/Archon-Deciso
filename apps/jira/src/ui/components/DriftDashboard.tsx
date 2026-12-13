@@ -28,19 +28,19 @@ const REASON_META: Record<
   no_recorded_check: {
     label: 'No Gate A Check',
     bg: THEME.amberSoft,
-    color: '#FCD34D',
+    color: THEME.amberText,
     border: 'rgba(245, 158, 11, 0.35)',
   },
   expired_exception_unremediated: {
     label: 'Expired Exception',
     bg: THEME.redSoft,
-    color: '#FCA5A5',
+    color: THEME.redText,
     border: 'rgba(239, 68, 68, 0.4)',
   },
   unresolved_violation_merged: {
     label: 'Unresolved Violation',
     bg: THEME.redSoft,
-    color: '#FCA5A5',
+    color: THEME.redText,
     border: 'rgba(239, 68, 68, 0.4)',
   },
 };
@@ -129,7 +129,7 @@ export function DriftDashboard({
             style={{
               ...SHARED_STYLES['badge'],
               background: ledgerVerification.valid ? THEME.emeraldSoft : THEME.redSoft,
-              color: ledgerVerification.valid ? '#6EE7B7' : '#FCA5A5',
+              color: ledgerVerification.valid ? THEME.emeraldText : THEME.redText,
               border: `1px solid ${
                 ledgerVerification.valid ? 'rgba(16, 185, 129, 0.35)' : 'rgba(239, 68, 68, 0.4)'
               }`,
@@ -160,7 +160,7 @@ export function DriftDashboard({
             borderRadius: '8px',
             border: `1px solid ${section === 'drift' ? THEME.borderAccent : THEME.border}`,
             background: section === 'drift' ? THEME.accentSoft : THEME.bgSurface,
-            color: section === 'drift' ? '#C7D2FE' : THEME.textSecondary,
+            color: section === 'drift' ? THEME.accentText : THEME.textSecondary,
             fontSize: '13px',
             fontWeight: 600,
             cursor: 'pointer',
@@ -176,7 +176,7 @@ export function DriftDashboard({
             borderRadius: '8px',
             border: `1px solid ${section === 'ledger' ? THEME.borderAccent : THEME.border}`,
             background: section === 'ledger' ? THEME.accentSoft : THEME.bgSurface,
-            color: section === 'ledger' ? '#C7D2FE' : THEME.textSecondary,
+            color: section === 'ledger' ? THEME.accentText : THEME.textSecondary,
             fontSize: '13px',
             fontWeight: 600,
             cursor: 'pointer',
@@ -260,7 +260,7 @@ export function DriftDashboard({
                                   style={{
                                     ...SHARED_STYLES['code'],
                                     cursor: 'pointer',
-                                    color: '#A5B4FC',
+                                    color: THEME.accentText,
                                   }}
                                 >
                                   {id}

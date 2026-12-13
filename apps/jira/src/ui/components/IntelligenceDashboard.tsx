@@ -19,7 +19,7 @@ interface IntelligenceDashboardProps {
   readonly ledger: readonly UiAuditEntry[];
   readonly domainCounts: Readonly<Record<string, number>>;
   readonly onOpenDecision: (decisionId: string) => void;
-  readonly onNavigate: (tab: 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance') => void;
+  readonly onNavigate: (tab: 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr') => void;
 }
 
 export function IntelligenceDashboard({
@@ -131,7 +131,7 @@ export function IntelligenceDashboard({
                           {d.status}
                         </span>
                         {mine && (
-                          <span style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: '#67E8F9' }}>
+                          <span style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: THEME.cyanText }}>
                             Action Needed
                           </span>
                         )}

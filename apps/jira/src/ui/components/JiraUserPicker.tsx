@@ -102,7 +102,7 @@ export function JiraUserPicker({
                 borderRadius: '999px',
                 background: THEME.accentSoft,
                 border: `1px solid ${THEME.borderAccent}`,
-                color: '#E0E7FF',
+                color: THEME.accentText,
                 fontSize: '12px',
                 fontWeight: 500,
               }}
@@ -118,7 +118,7 @@ export function JiraUserPicker({
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#C7D2FE',
+                  color: THEME.accentText,
                   cursor: 'pointer',
                   padding: 0,
                   fontSize: '14px',
@@ -230,7 +230,7 @@ export function JiraUserPicker({
       {searchError && (
         <span style={{ fontSize: '12px', color: THEME.amber }}>{searchError}</span>
       )}
-      {error && <span style={{ fontSize: '12px', color: '#FCA5A5' }}>{error}</span>}
+      {error && <span style={{ fontSize: '12px', color: THEME.redText }}>{error}</span>}
     </div>
   );
 }

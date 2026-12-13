@@ -192,7 +192,7 @@ export function WhatIfSimulator({
 
       {simError && <div style={SHARED_STYLES['errorBanner']}>{simError}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: '14px' }}>
+      <div className="ad-responsive-2col">
         {/* Left: Scenario Controls */}
         <div style={SHARED_STYLES['card']}>
           {mode === 'change' ? (
@@ -371,7 +371,7 @@ export function WhatIfSimulator({
                       </div>
                       <div style={{ color: THEME.textPrimary, marginBottom: '4px' }}>{c.explanation}</div>
                       {c.recommendation && (
-                        <div style={{ color: '#A5B4FC' }}>Recommendation: {c.recommendation}</div>
+                        <div style={{ color: THEME.accentText }}>Recommendation: {c.recommendation}</div>
                       )}
                     </div>
                   ))

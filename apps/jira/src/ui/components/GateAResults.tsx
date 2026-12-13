@@ -6,8 +6,16 @@ import {
   SHARED_STYLES,
   statusBadgeStyle,
   THEME,
+  toSafeText,
   type UiException,
 } from '../theme/styles';
+
+interface GroundedExplanationObject {
+  readonly abstained?: boolean;
+  readonly summary?: string;
+  readonly citedDecisionIds?: readonly string[];
+  readonly citedPaths?: readonly string[];
+}
 
 interface ClassificationResult {
   readonly verdict: 'CONFIRMED_VIOLATION' | 'POTENTIAL_CONFLICT' | 'ALIGNED' | 'NOT_GOVERNED';
@@ -30,7 +38,7 @@ interface GateAEvaluation {
   readonly confidence?: string;
   readonly resolvedTargets?: Array<{ readonly nodeId: string; readonly nodeName: string; readonly matchedVia: string }>;
   readonly changedFiles?: string[];
-  readonly groundedExplanation?: string;
+  readonly groundedExplanation?: string | GroundedExplanationObject;
   readonly requiresHumanAction?: boolean;
   readonly issueExceptions?: UiException[];
   readonly classifications: ClassificationResult[];
@@ -91,6 +99,14 @@ export function GateAResults({
   }
 
   const evalResult = evaluation as GateAEvaluation;
+  const groundedObj =
+    evalResult.groundedExplanation &&
+    typeof evalResult.groundedExplanation === 'object'
+      ? evalResult.groundedExplanation
+      : null;
+  const groundedSummary = toSafeText(evalResult.groundedExplanation);
+  const groundedCitedIds = groundedObj?.citedDecisionIds ?? [];
+  const groundedCitedPaths = groundedObj?.citedPaths ?? [];
   const classifications = evalResult.classifications ?? [];
   const rawVerdict = evalResult.overallVerdict;
   const effectiveVerdict = evalResult.effectiveVerdict ?? rawVerdict;
@@ -194,7 +210,7 @@ export function GateAResults({
               style={{
                 ...SHARED_STYLES['btnSecondary'],
                 borderColor: THEME.borderAccent,
-                color: '#C7D2FE',
+                color: THEME.accentText,
               }}
             >
               Ask Rovo About Issue ↗
@@ -210,8 +226,8 @@ export function GateAResults({
           </div>
         </div>
 
-        {evalResult.groundedExplanation && (
-          <p
+        {groundedSummary && (
+          <div
             style={{
               margin: '12px 0 0',
               fontSize: '13px',
@@ -223,8 +239,22 @@ export function GateAResults({
               border: `1px solid ${THEME.border}`,
             }}
           >
-            {evalResult.groundedExplanation}
-          </p>
+            <div>{groundedSummary}</div>
+            {groundedCitedIds.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '8px' }}>
+                {groundedCitedIds.map((id) => (
+                  <code key={id} style={SHARED_STYLES['code']}>
+                    {id}
+                  </code>
+                ))}
+                {groundedCitedPaths.map((p) => (
+                  <code key={p} style={{ ...SHARED_STYLES['code'], color: THEME.cyanText }}>
+                    {p}
+                  </code>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Resolved Targets */}
@@ -242,14 +272,7 @@ export function GateAResults({
         )}
 
         {/* Compact Summary Row */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-            gap: '8px',
-            marginTop: '12px',
-          }}
-        >
+        <div className="ad-stat-4col">
           <MiniStat label="Findings" value={classifications.length} color={THEME.textPrimary} />
           <MiniStat label="Violations" value={violationsCount} color={THEME.red} />
           <MiniStat label="Conflicts" value={conflictsCount} color={THEME.amber} />
@@ -264,7 +287,7 @@ export function GateAResults({
             borderRadius: '8px',
             background: THEME.accentSoft,
             border: `1px solid ${THEME.borderAccent}`,
-            color: '#E0E7FF',
+            color: THEME.accentText,
             fontSize: '12px',
           }}
         >
@@ -347,10 +370,10 @@ export function GateAResults({
                       ...SHARED_STYLES['code'],
                       display: 'block',
                       padding: '6px 9px',
-                      color: '#67E8F9',
+                      color: THEME.cyanText,
                     }}
                   >
-                    {c.graphPath}
+                    {toSafeText(c.graphPath)}
                   </div>
                 </div>
               )}
@@ -379,9 +402,11 @@ export function GateAResults({
                         color: THEME.textSecondary,
                       }}
                     >
-                      <strong style={{ color: '#A5B4FC' }}>{ev.type}</strong> ·{' '}
-                      <code style={SHARED_STYLES['code']}>{ev.path}</code>
-                      <div style={{ marginTop: '3px', color: THEME.textPrimary }}>{ev.snippet}</div>
+                      <strong style={{ color: THEME.accentText }}>{ev.type}</strong> ·{' '}
+                      <code style={SHARED_STYLES['code']}>{toSafeText(ev.path)}</code>
+                      <div style={{ marginTop: '3px', color: THEME.textPrimary }}>
+                        {toSafeText(ev.snippet)}
+                      </div>
                     </div>
                   ))}
                 </div>

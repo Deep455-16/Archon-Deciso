@@ -70,7 +70,7 @@ interface RovoIntelligenceCenterProps {
   readonly decisions: readonly UiDecision[];
   readonly onOpenDecision: (decisionId: string) => void;
   readonly onOpenNewDecision: () => void;
-  readonly onNavigate: (tab: 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance') => void;
+  readonly onNavigate: (tab: 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr') => void;
 }
 
 const STARTER_PROMPTS = [
@@ -148,14 +148,7 @@ export function RovoIntelligenceCenter({
   };
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: '240px minmax(0, 1fr) 310px',
-        gap: '14px',
-        minHeight: 'calc(100vh - 140px)',
-      }}
-    >
+    <div className="ad-responsive-rovo">
       {/* Left Rail: Investigation Threads & Quick Actions */}
       <aside
         style={{
@@ -251,7 +244,7 @@ export function RovoIntelligenceCenter({
                 style={{
                   ...SHARED_STYLES['badge'],
                   background: THEME.accentSoft,
-                  color: '#A5B4FC',
+                  color: THEME.accentText,
                   border: `1px solid ${THEME.borderAccent}`,
                 }}
               >
@@ -261,7 +254,7 @@ export function RovoIntelligenceCenter({
                 style={{
                   ...SHARED_STYLES['badge'],
                   background: rovoEnabled === false ? THEME.amberSoft : THEME.emeraldSoft,
-                  color: rovoEnabled === false ? '#FCD34D' : '#6EE7B7',
+                  color: rovoEnabled === false ? THEME.amberText : THEME.emeraldText,
                 }}
               >
                 {rovoEnabled === null
@@ -309,7 +302,7 @@ export function RovoIntelligenceCenter({
               <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textSecondary, marginBottom: '12px' }}>
                 Suggested Engineering Investigations
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="ad-responsive-equal-2col" style={{ gap: '8px' }}>
                 {STARTER_PROMPTS.map((prompt) => (
                   <button
                     key={prompt}
@@ -497,7 +490,7 @@ export function RovoIntelligenceCenter({
             border: `1px solid ${THEME.borderStrong}`,
           }}
         >
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div className="ad-rovo-composer-row">
             <input
               type="text"
               value={query}
@@ -599,7 +592,7 @@ export function RovoIntelligenceCenter({
                         background: THEME.bgInput,
                         border: `1px solid ${THEME.border}`,
                         fontSize: '11px',
-                        color: '#67E8F9',
+                        color: THEME.cyanText,
                         fontFamily: 'monospace',
                       }}
                     >

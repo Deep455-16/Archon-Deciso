@@ -235,7 +235,7 @@ export function DecisionDetailModal({
                 </span>
               )}
               {d?.isSample && (
-                <span style={{ ...SHARED_STYLES['badge'], background: THEME.amberSoft, color: '#FCD34D' }}>
+                <span style={{ ...SHARED_STYLES['badge'], background: THEME.amberSoft, color: THEME.amberText }}>
                   SAMPLE
                 </span>
               )}
@@ -305,7 +305,7 @@ export function DecisionDetailModal({
               </div>
 
               {/* Scope & Constraints */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="ad-responsive-equal-2col">
                 <div style={SHARED_STYLES['cardElevated']}>
                   <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textSecondary, marginBottom: '8px' }}>
                     Affected Services & Paths
@@ -315,7 +315,7 @@ export function DecisionDetailModal({
                       <span style={{ fontSize: '12px', color: THEME.textMuted }}>No services attached</span>
                     ) : (
                       (d.affectedServices ?? []).map((svc) => (
-                        <span key={svc} style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: '#67E8F9' }}>
+                        <span key={svc} style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: THEME.cyanText }}>
                           {svc}
                         </span>
                       ))
@@ -349,7 +349,7 @@ export function DecisionDetailModal({
                             style={{
                               ...SHARED_STYLES['badge'],
                               background: c.polarity === 'forbid' ? THEME.redSoft : THEME.emeraldSoft,
-                              color: c.polarity === 'forbid' ? '#FCA5A5' : '#6EE7B7',
+                              color: c.polarity === 'forbid' ? THEME.redText : THEME.emeraldText,
                             }}
                           >
                             {c.polarity.toUpperCase()}
@@ -373,7 +373,7 @@ export function DecisionDetailModal({
               {/* Gate B Pass 0 Summary */}
               {detail.gateB && (
                 <div style={SHARED_STYLES['cardElevated']}>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#A5B4FC', marginBottom: '4px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.accentText, marginBottom: '4px' }}>
                     Gate B Deterministic Pass-0 Evaluation (@adrkit/evaluator)
                   </div>
                   <div style={{ fontSize: '12px', color: THEME.textSecondary }}>
@@ -458,7 +458,7 @@ export function DecisionDetailModal({
                   </form>
                 )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '12px' }}>
+                <div className="ad-responsive-equal-2col" style={{ fontSize: '12px' }}>
                   <div>
                     <div style={{ color: THEME.emerald, fontWeight: 600, marginBottom: '6px' }}>
                       Completed Approvals ({completedApprovers.length})

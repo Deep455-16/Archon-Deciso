@@ -1,0 +1,31 @@
+modules:
+  trigger:
+    - key: archon-pr-event-trigger
+      function: prEventTrigger
+      events:
+        - avi:bitbucket:created:pullrequest
+        - avi:bitbucket:updated:pullrequest
+  bitbucket:mergeCheck:
+    - key: archon-pr-advisory-check
+      function: advisoryMergeCheck
+      name: "Archon-Deciso Advisory Decision Check"
+      description: "Evaluates changed files and package dependencies against governing architectural decisions (advisory only; never blocks merges)."
+      triggers:
+        - on-code-pushed
+  function:
+    - key: prEventTrigger
+      handler: index.prEventTrigger
+    - key: advisoryMergeCheck
+      handler: index.advisoryMergeCheck
+
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs22.x
+
+permissions:
+  scopes:
+    - read:pullrequest:bitbucket
+    - write:pullrequest:bitbucket
+    - read:repository:bitbucket
+    - storage:app

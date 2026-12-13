@@ -4,6 +4,7 @@ import { useForge } from '../../hooks/ForgeProvider';
 import { GateAResults } from '../components/GateAResults';
 import { IssueContext } from '../components/IssueContext';
 import { SHARED_STYLES, THEME } from '../theme/styles';
+import { ThemeToggle } from '../theme/ThemeContext';
 
 export function IssuePanelApp() {
   const { invoke, loading, error } = useForge();
@@ -115,7 +116,10 @@ export function IssuePanelApp() {
             Archon-Deciso: Decision Intelligence
           </h2>
         </div>
-        <span style={SHARED_STYLES['code']}>{issueKey}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <ThemeToggle compact />
+          <span style={SHARED_STYLES['code']}>{issueKey}</span>
+        </div>
       </header>
 
       <main style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>

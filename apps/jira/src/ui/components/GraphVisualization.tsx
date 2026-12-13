@@ -9,6 +9,7 @@ import {
   type UiDecision,
   type UiGraphData,
 } from '../theme/styles';
+import { useTheme } from '../theme/ThemeContext';
 
 interface GraphVisualizationProps {
   readonly graphData: UiGraphData;
@@ -55,6 +56,7 @@ export function GraphVisualization({
   error,
 }: GraphVisualizationProps) {
   const { invoke } = useForge();
+  const { theme } = useTheme();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [blastTitle, setBlastTitle] = useState('');
   const [blastDiff, setBlastDiff] = useState('');
@@ -164,7 +166,7 @@ export function GraphVisualization({
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '230px minmax(0, 1fr) 310px', gap: '14px' }}>
+    <div className="ad-responsive-graph">
       {/* Left Rail: Stats & Load-Bearing Services */}
       <aside style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={SHARED_STYLES['card']}>
@@ -248,7 +250,7 @@ export function GraphVisualization({
             onNodeClick={(_evt: unknown, node: { id: string }) => setSelectedNodeId(node.id)}
             fitView
           >
-            <Background color="#1F2937" gap={18} />
+            <Background color={theme === 'light' ? '#CBD5E1' : '#1F2937'} gap={18} />
             <Controls />
           </ReactFlow>
         </div>
@@ -291,7 +293,7 @@ export function GraphVisualization({
                       border: `1px solid ${THEME.border}`,
                     }}
                   >
-                    <div style={{ color: '#A5B4FC', fontWeight: 600 }}>{edge.type}</div>
+                    <div style={{ color: THEME.accentText, fontWeight: 600 }}>{edge.type}</div>
                     <div style={{ color: THEME.textSecondary }}>
                       {edge.source} → {edge.target}
                     </div>

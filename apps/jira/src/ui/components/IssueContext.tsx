@@ -71,7 +71,7 @@ export function IssueContext({ context, loading, error }: IssueContextProps) {
             style={{
               ...SHARED_STYLES['badge'],
               background: THEME.accentSoft,
-              color: '#C7D2FE',
+              color: THEME.accentText,
               border: `1px solid ${THEME.borderAccent}`,
             }}
           >

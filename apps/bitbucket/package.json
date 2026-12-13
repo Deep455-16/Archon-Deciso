@@ -1,0 +1,20 @@
+{
+  "name": "@decision-intelligence/bitbucket-app",
+  "version": "0.1.0",
+  "description": "Archon-Deciso Forge app for Bitbucket Cloud — Advisory Pull Request Decision Checks & Merge Check",
+  "type": "module",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src --ext .ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@decision-intelligence/engine": "^0.1.0",
+    "@forge/api": "^8.6.0",
+    "@forge/kvs": "^2.1.4"
+  }
+}

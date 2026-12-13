@@ -211,7 +211,7 @@ export function DecisionRegistry({
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <code style={SHARED_STYLES['code']}>{d.id}</code>
                       {d.isSample && (
-                        <span style={{ ...SHARED_STYLES['badge'], background: THEME.amberSoft, color: '#FCD34D', fontSize: '10px' }}>
+                        <span style={{ ...SHARED_STYLES['badge'], background: THEME.amberSoft, color: THEME.amberText, fontSize: '10px' }}>
                           SAMPLE
                         </span>
                       )}
@@ -223,7 +223,7 @@ export function DecisionRegistry({
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                       {(d.affectedServices ?? []).map((svc) => (
-                        <span key={svc} style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: '#67E8F9', fontSize: '10px' }}>
+                        <span key={svc} style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: THEME.cyanText, fontSize: '10px' }}>
                           {svc}
                         </span>
                       ))}
@@ -240,10 +240,10 @@ export function DecisionRegistry({
                   <td style={{ padding: '12px 14px', color: THEME.textSecondary }}>{d.domain}</td>
                   <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                      <span style={{ ...SHARED_STYLES['badge'], background: 'rgba(255,255,255,0.06)', color: THEME.textSecondary }}>
+                      <span style={{ ...SHARED_STYLES['badge'], background: THEME.codeBg, color: THEME.textSecondary }}>
                         {d.reversibility}
                       </span>
-                      <span style={{ ...SHARED_STYLES['badge'], background: THEME.accentSoft, color: '#C7D2FE' }}>
+                      <span style={{ ...SHARED_STYLES['badge'], background: THEME.accentSoft, color: THEME.accentText }}>
                         {d.blastRadius}
                       </span>
                     </div>

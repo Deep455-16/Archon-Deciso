@@ -5,6 +5,7 @@ import { ForgeProvider, useForge } from '../hooks/ForgeProvider';
 import { App } from '../ui/global-page/App';
 import { ExceptionManager } from '../ui/components/ExceptionManager';
 import { IssuePanelApp } from '../ui/issue-panel/App';
+import { ThemeProvider } from '../ui/theme/ThemeContext';
 import { mockInvoke, mockRovoIsEnabled, mockRovoOpen } from './setup';
 
 // Mock Forge global
@@ -338,7 +339,12 @@ describe('Real Phase 1 UI Components', () => {
           overallVerdict: 'CONFIRMED_VIOLATION',
           effectiveVerdict: 'CONFIRMED_VIOLATION',
           confidence: 'deterministic',
-          groundedExplanation: 'Payment service forbids Redis per DEC-002.',
+          groundedExplanation: {
+            abstained: false,
+            summary: 'Payment service forbids Redis per DEC-002.',
+            citedDecisionIds: ['DEC-002'],
+            citedPaths: ['payment-processing-service -> governed_by DEC-002'],
+          },
           classifications: [
             {
               verdict: 'CONFIRMED_VIOLATION',
@@ -358,19 +364,87 @@ describe('Real Phase 1 UI Components', () => {
     });
 
     render(
-      <ForgeProvider>
-        <IssuePanelApp />
-      </ForgeProvider>,
+      <ThemeProvider>
+        <ForgeProvider>
+          <IssuePanelApp />
+        </ForgeProvider>
+      </ThemeProvider>,
     );
 
     await waitFor(() => {
       expect(screen.getByText('ENGS-30')).toBeInTheDocument();
       expect(screen.getByText('Effective: CONFIRMED_VIOLATION')).toBeInTheDocument();
+      expect(screen.getByText('Payment service forbids Redis per DEC-002.')).toBeInTheDocument();
     });
+
+    // Toggle light <-> dark theme cleanly
+    fireEvent.click(screen.getByRole('button', { name: /Switch to light theme/i }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    fireEvent.click(screen.getByRole('button', { name: /Switch to dark theme/i }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
 
     fireEvent.click(screen.getByText(/Ask Rovo About Issue/i));
     await waitFor(() => {
       expect(mockRovoOpen).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('navigates to PR Checks tab and runs ioredis advisory PR diff evaluation', async () => {
+    mockInvoke.mockImplementation(async (fn: string) => {
+      if (fn === 'getCurrentActor') {
+        return { authenticated: true, accountId: 'acc-owner', displayName: 'Alice Proposer' };
+      }
+      if (fn === 'getDashboardOverview') return sampleOverview;
+      if (fn === 'evaluatePullRequestDiff') {
+        return {
+          prSubjectId: 'PR:payment-processing-service#101',
+          advisoryMergeCheck: {
+            success: true,
+            advisoryOnly: true,
+            verdict: 'CONFIRMED_VIOLATION',
+            citedDecisionIds: ['DEC-002'],
+            message: 'Advisory only (merge not blocked): 1 architectural violation(s) (DEC-002).',
+          },
+          markdownReport: '<!-- archon-deciso-pr-report -->\n### Advisory Only — DEC-002',
+          evaluation: {
+            subjectId: 'PR:payment-processing-service#101',
+            subjectType: 'pr',
+            overallVerdict: 'CONFIRMED_VIOLATION',
+            effectiveVerdict: 'CONFIRMED_VIOLATION',
+            groundedExplanation: {
+              abstained: false,
+              summary: 'PR violates DEC-002 by introducing ioredis.',
+              citedDecisionIds: ['DEC-002'],
+              citedPaths: [],
+            },
+            classifications: [],
+            deterministicChecks: [],
+            retrievalResults: [],
+          },
+        };
+      }
+      return {};
+    });
+
+    render(
+      <ThemeProvider>
+        <ForgeProvider>
+          <App />
+        </ForgeProvider>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('PR Checks')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('PR Checks'));
+    await waitFor(() => {
+      expect(screen.getByText('Run Advisory PR Decision Check')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Run Advisory PR Decision Check'));
+    await waitFor(() => {
+      expect(screen.getByText('success: true (Non-Blocking)')).toBeInTheDocument();
+      expect(screen.getByText('PR violates DEC-002 by introducing ioredis.')).toBeInTheDocument();
     });
   });
 });

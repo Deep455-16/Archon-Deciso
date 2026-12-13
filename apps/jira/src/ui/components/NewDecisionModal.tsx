@@ -344,7 +344,7 @@ export function NewDecisionModal({
                 borderRadius: '7px',
                 border: `1px solid ${step === s.num ? THEME.borderAccent : THEME.border}`,
                 background: step === s.num ? THEME.accentSoft : 'transparent',
-                color: step === s.num ? '#E0E7FF' : THEME.textSecondary,
+                color: step === s.num ? THEME.accentText : THEME.textSecondary,
                 fontSize: '12px',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -379,7 +379,7 @@ export function NewDecisionModal({
                   placeholder="e.g., Require PostgreSQL for payment ledger persistence"
                   style={{ ...SHARED_STYLES['input'], borderColor: errors['title'] ? THEME.red : THEME.borderStrong }}
                 />
-                {errors['title'] && <span style={{ fontSize: '12px', color: '#FCA5A5' }}>{errors['title']}</span>}
+                {errors['title'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['title']}</span>}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -398,10 +398,10 @@ export function NewDecisionModal({
                     borderColor: errors['statement'] ? THEME.red : THEME.borderStrong,
                   }}
                 />
-                {errors['statement'] && <span style={{ fontSize: '12px', color: '#FCA5A5' }}>{errors['statement']}</span>}
+                {errors['statement'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['statement']}</span>}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="ad-responsive-equal-2col">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <label style={SHARED_STYLES['label']}>
                     Domain <span style={{ color: THEME.red }}>*</span>
@@ -499,12 +499,12 @@ export function NewDecisionModal({
                 {affectedServices.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                     {affectedServices.map((svc) => (
-                      <span key={svc} style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: '#67E8F9' }}>
+                      <span key={svc} style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: THEME.cyanText }}>
                         {svc}
                         <button
                           type="button"
                           onClick={() => setAffectedServices((p) => p.filter((x) => x !== svc))}
-                          style={{ background: 'none', border: 'none', color: '#67E8F9', cursor: 'pointer', padding: 0 }}
+                          style={{ background: 'none', border: 'none', color: THEME.cyanText, cursor: 'pointer', padding: 0 }}
                         >
                           ×
                         </button>
@@ -512,7 +512,7 @@ export function NewDecisionModal({
                     ))}
                   </div>
                 )}
-                {errors['services'] && <span style={{ fontSize: '12px', color: '#FCA5A5' }}>{errors['services']}</span>}
+                {errors['services'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['services']}</span>}
               </div>
 
               {/* Affected file paths */}
@@ -548,7 +548,7 @@ export function NewDecisionModal({
                         <button
                           type="button"
                           onClick={() => setAffectedPaths((prev) => prev.filter((x) => x !== p))}
-                          style={{ background: 'none', border: 'none', color: '#C7D2FE', cursor: 'pointer', padding: 0 }}
+                          style={{ background: 'none', border: 'none', color: THEME.accentText, cursor: 'pointer', padding: 0 }}
                         >
                           ×
                         </button>
@@ -556,8 +556,8 @@ export function NewDecisionModal({
                     ))}
                   </div>
                 )}
-                {errors['paths'] && <span style={{ fontSize: '12px', color: '#FCA5A5' }}>{errors['paths']}</span>}
-                {errors['scope'] && <span style={{ fontSize: '12px', color: '#FCA5A5' }}>{errors['scope']}</span>}
+                {errors['paths'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['paths']}</span>}
+                {errors['scope'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['scope']}</span>}
               </div>
             </>
           )}
@@ -674,7 +674,7 @@ export function NewDecisionModal({
                   </div>
 
                   {errors[`constraint_${idx}`] && (
-                    <span style={{ fontSize: '12px', color: '#FCA5A5' }}>
+                    <span style={{ fontSize: '12px', color: THEME.redText }}>
                       {errors[`constraint_${idx}`]}
                     </span>
                   )}
@@ -685,7 +685,7 @@ export function NewDecisionModal({
 
           {step === 3 && (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="ad-responsive-equal-2col">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <label style={SHARED_STYLES['label']}>Reversibility</label>
                   <select

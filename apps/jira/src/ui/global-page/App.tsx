@@ -8,6 +8,7 @@ import { ExceptionManager } from '../components/ExceptionManager';
 import { GraphVisualization } from '../components/GraphVisualization';
 import { IntelligenceDashboard } from '../components/IntelligenceDashboard';
 import { NewDecisionModal } from '../components/NewDecisionModal';
+import { PullRequestAnalyzer } from '../components/PullRequestAnalyzer';
 import { RovoIntelligenceCenter } from '../components/RovoIntelligenceCenter';
 import { WhatIfSimulator } from '../components/WhatIfSimulator';
 import {
@@ -20,8 +21,9 @@ import {
   type UiException,
   type UiGraphData,
 } from '../theme/styles';
+import { ThemeToggle } from '../theme/ThemeContext';
 
-export type NavTab = 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance';
+export type NavTab = 'rovo' | 'overview' | 'graph' | 'whatif' | 'pr' | 'registry' | 'governance';
 type GovernanceSubTab = 'exceptions' | 'drift';
 
 interface DashboardOverviewResponse {
@@ -124,6 +126,7 @@ export function App() {
     { id: 'overview', label: 'Overview', hint: 'Posture & queues' },
     { id: 'graph', label: 'Impact Cartographer', hint: `${graphData.nodes.length} nodes` },
     { id: 'whatif', label: 'What-If Studio', hint: 'Simulate flips' },
+    { id: 'pr', label: 'PR Checks', hint: 'Bitbucket & diff gate' },
     {
       id: 'registry',
       label: 'Decision Registry',
@@ -139,33 +142,11 @@ export function App() {
   ];
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        background: THEME.bgCanvas,
-        color: THEME.textPrimary,
-        fontFamily:
-          '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif',
-      }}
-    >
-      {/* Compact Left Navigation Rail */}
-      <aside
-        aria-label="Primary navigation"
-        style={{
-          width: '240px',
-          flexShrink: 0,
-          background: THEME.bgRail,
-          borderRight: `1px solid ${THEME.border}`,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          padding: '18px 12px',
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          {/* Brand Header */}
-          <div style={{ padding: '0 8px' }}>
+    <div className="ad-app-shell">
+      {/* Compact Left Navigation Rail (collapses cleanly on small screens) */}
+      <aside aria-label="Primary navigation" className="ad-nav-rail">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ padding: '0 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
               <span
                 style={{
@@ -206,8 +187,7 @@ export function App() {
             + New Decision
           </button>
 
-          {/* Navigation Items */}
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <nav className="ad-nav-list">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -221,7 +201,7 @@ export function App() {
                     borderRadius: '8px',
                     border: active ? `1px solid ${THEME.borderAccent}` : '1px solid transparent',
                     background: active ? THEME.accentSoft : 'transparent',
-                    color: active ? THEME.textPrimary : THEME.textSecondary,
+                    color: active ? THEME.accentText : THEME.textSecondary,
                     cursor: 'pointer',
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -234,7 +214,7 @@ export function App() {
                       style={{
                         fontSize: '13px',
                         fontWeight: active ? 600 : 500,
-                        color: active ? '#E0E7FF' : THEME.textPrimary,
+                        color: active ? THEME.accentText : THEME.textPrimary,
                       }}
                     >
                       {item.label}
@@ -246,7 +226,7 @@ export function App() {
                       style={{
                         ...SHARED_STYLES['badge'],
                         background: THEME.amberSoft,
-                        color: '#FCD34D',
+                        color: THEME.amberText,
                         border: '1px solid rgba(245, 158, 11, 0.35)',
                       }}
                     >
@@ -259,16 +239,7 @@ export function App() {
           </nav>
         </div>
 
-        {/* Footer Actor & Ledger Status */}
-        <div
-          style={{
-            borderTop: `1px solid ${THEME.border}`,
-            paddingTop: '12px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-          }}
-        >
+        <div className="ad-rail-footer">
           <div style={{ fontSize: '11px', color: THEME.textSecondary, padding: '0 6px' }}>
             <div style={{ color: THEME.textMuted, marginBottom: '2px' }}>Authenticated Jira Actor</div>
             <div style={{ fontWeight: 600, color: THEME.textPrimary }}>{actor.displayName}</div>
@@ -283,7 +254,7 @@ export function App() {
               style={{
                 ...SHARED_STYLES['badge'],
                 background: ledgerVerification.valid ? THEME.emeraldSoft : THEME.redSoft,
-                color: ledgerVerification.valid ? '#6EE7B7' : '#FCA5A5',
+                color: ledgerVerification.valid ? THEME.emeraldText : THEME.redText,
                 border: `1px solid ${
                   ledgerVerification.valid
                     ? 'rgba(16, 185, 129, 0.35)'
@@ -303,25 +274,25 @@ export function App() {
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <header
           style={{
-            padding: '14px 24px',
+            padding: '12px 20px',
             borderBottom: `1px solid ${THEME.border}`,
             background: THEME.bgRail,
             display: 'flex',
             flexWrap: 'wrap',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '12px',
+            gap: '10px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '14px', fontWeight: 600, color: THEME.textPrimary }}>
               {navItems.find((n) => n.id === activeTab)?.label}
             </span>
             <span
               style={{
                 ...SHARED_STYLES['badge'],
-                background: rovoEnabled ? THEME.cyanSoft : 'rgba(255, 255, 255, 0.06)',
-                color: rovoEnabled ? '#67E8F9' : THEME.textSecondary,
+                background: rovoEnabled ? THEME.cyanSoft : THEME.codeBg,
+                color: rovoEnabled ? THEME.cyanText : THEME.textSecondary,
                 border: `1px solid ${
                   rovoEnabled ? 'rgba(6, 182, 212, 0.35)' : THEME.border
                 }`,
@@ -336,6 +307,7 @@ export function App() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <ThemeToggle />
             <button
               type="button"
               onClick={() => void loadDashboard()}
@@ -347,7 +319,7 @@ export function App() {
           </div>
         </header>
 
-        <main style={{ flex: 1, padding: '22px 24px', overflowY: 'auto' }}>
+        <main className="ad-main-content">
           {toast && (
             <div
               role="status"
@@ -366,7 +338,7 @@ export function App() {
                 style={{
                   background: 'transparent',
                   border: 'none',
-                  color: '#6EE7B7',
+                  color: THEME.emeraldText,
                   cursor: 'pointer',
                   fontSize: '12px',
                 }}
@@ -421,6 +393,8 @@ export function App() {
             />
           )}
 
+          {activeTab === 'pr' && <PullRequestAnalyzer rovoEnabled={rovoEnabled} />}
+
           {activeTab === 'registry' && (
             <DecisionRegistry
               decisions={decisions}
@@ -434,7 +408,7 @@ export function App() {
 
           {activeTab === 'governance' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 <button
                   type="button"
                   onClick={() => setGovSubTab('exceptions')}
@@ -446,7 +420,7 @@ export function App() {
                     }`,
                     background:
                       govSubTab === 'exceptions' ? THEME.accentSoft : THEME.bgSurface,
-                    color: govSubTab === 'exceptions' ? '#C7D2FE' : THEME.textSecondary,
+                    color: govSubTab === 'exceptions' ? THEME.accentText : THEME.textSecondary,
                     fontSize: '13px',
                     fontWeight: 600,
                     cursor: 'pointer',
@@ -464,7 +438,7 @@ export function App() {
                       govSubTab === 'drift' ? THEME.borderAccent : THEME.border
                     }`,
                     background: govSubTab === 'drift' ? THEME.accentSoft : THEME.bgSurface,
-                    color: govSubTab === 'drift' ? '#C7D2FE' : THEME.textSecondary,
+                    color: govSubTab === 'drift' ? THEME.accentText : THEME.textSecondary,
                     fontSize: '13px',
                     fontWeight: 600,
                     cursor: 'pointer',

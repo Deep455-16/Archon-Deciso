@@ -443,7 +443,7 @@ export function ExceptionManager({
                 borderRadius: '999px',
                 border: `1px solid ${isCurrent ? THEME.borderAccent : THEME.border}`,
                 background: isCurrent ? THEME.accentSoft : THEME.bgSurface,
-                color: isCurrent ? '#C7D2FE' : THEME.textSecondary,
+                color: isCurrent ? THEME.accentText : THEME.textSecondary,
                 fontSize: '12px',
                 fontWeight: 600,
                 cursor: 'pointer',

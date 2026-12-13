@@ -1,10 +1,12 @@
 import Resolver, { type Request } from '@forge/resolver';
-import type {
-  GovernanceEngineStore,
-  ChangeSubject,
-  DecisionRecord,
-  GateAEvaluationResult,
-  PrincipalRecord,
+import {
+  evaluatePullRequestChange,
+  exportGovernanceSnapshotBundle,
+  type GovernanceEngineStore,
+  type ChangeSubject,
+  type DecisionRecord,
+  type GateAEvaluationResult,
+  type PrincipalRecord,
 } from '@decision-intelligence/engine';
 import {
   fetchCurrentJiraActor,
@@ -688,6 +690,50 @@ resolver.define<{ decisionId: string; at: string }, unknown>('queryAsOf', async 
 resolver.define<{ decisionId?: string }, unknown>('getAuditLedger', async (req) => {
   const store = await readStore();
   return store.getAuditLedger(req.payload?.decisionId);
+});
+
+// Phase 2: Bitbucket Pull Request Check & Portable Governance Snapshot Export
+resolver.define<
+  {
+    prId?: number | string;
+    title: string;
+    description?: string;
+    repositorySlug?: string;
+    sourceBranch?: string;
+    destinationBranch?: string;
+    unifiedDiff?: string;
+    changedFiles?: string[];
+  },
+  unknown
+>('evaluatePullRequestDiff', async (req) => {
+  const actorId = getOptionalActorId(req);
+  const store = await readStore();
+  const res = evaluatePullRequestChange(store, {
+    prId: req.payload.prId ?? 'PREVIEW',
+    title: req.payload.title,
+    description: req.payload.description,
+    repositorySlug: req.payload.repositorySlug,
+    sourceBranch: req.payload.sourceBranch,
+    destinationBranch: req.payload.destinationBranch,
+    unifiedDiff: req.payload.unifiedDiff,
+    changedFiles: req.payload.changedFiles,
+    actorId,
+    snapshotSource: 'Live Jira Governance Store',
+    recordInLedger: false,
+  });
+
+  return {
+    prSubjectId: res.prSubjectId,
+    advisoryMergeCheck: res.advisoryMergeCheck,
+    markdownReport: res.markdownReport,
+    evaluation: serializeGateAEvaluationForUi(store, res.evaluation),
+  };
+});
+
+resolver.define('exportGovernanceSnapshot', async (req) => {
+  const actorId = getOptionalActorId(req);
+  const store = await readStore();
+  return exportGovernanceSnapshotBundle(store, actorId);
 });
 
 // Drift check trigger handler

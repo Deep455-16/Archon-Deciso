@@ -14,4 +14,5 @@ export * from './whatif/simulate.js';
 export * from './audit/ledger.js';
 export * from './tools/agent-tools.js';
 export * from './sample/sample-dataset.js';
+export * from './pr/bitbucket-pr.js';
 export * from './store/memory-store.js';
