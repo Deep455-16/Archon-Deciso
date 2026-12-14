@@ -101,7 +101,7 @@ export function IssuePanelApp() {
 
     rovo
       .isEnabled()
-      .then((enabled) => setRovoEnabled(Boolean(enabled)))
+      .then((enabled: boolean) => setRovoEnabled(enabled))
       .catch(() => setRovoEnabled(false));
   }, [invoke, evaluateIssue, loadContext]);
 
