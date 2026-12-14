@@ -1,4 +1,5 @@
 import React from 'react';
+import { useForge } from '../../hooks/ForgeProvider';
 import {
   formatShortDate,
   SHARED_STYLES,
@@ -32,6 +33,7 @@ export function IntelligenceDashboard({
   onOpenDecision,
   onNavigate,
 }: IntelligenceDashboardProps) {
+  const { mode } = useForge();
   const activeDecisions = decisions.filter((d) => d.status === 'Approved');
   const pendingDecisions = decisions.filter(
     (d) => d.status === 'In Review' || d.status === 'Proposed',
@@ -60,7 +62,9 @@ export function IntelligenceDashboard({
             Engineering Intelligence Overview
           </h2>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: THEME.textSecondary }}>
-            Live posture derived from Forge KVS governance state, relationship graph, and Gate A evaluations.
+            {mode === 'demo'
+              ? 'Demo Sandbox: figures below come from [SAMPLE] data, not your organisation.'
+              : 'Live posture derived from Forge KVS governance state, relationship graph, and Gate A evaluations.'}
           </p>
         </div>
         <button type="button" onClick={() => onNavigate('rovo')} style={SHARED_STYLES['btnPrimary']}>
