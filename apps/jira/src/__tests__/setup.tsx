@@ -1,6 +1,23 @@
 import { vi } from 'vitest';
 import '@testing-library/jest-dom';
 
+if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }),
+  });
+}
+
 // Mock Forge runtime globals & @forge/bridge
 export const mockInvoke = vi.fn();
 export const mockRovoOpen = vi.fn().mockResolvedValue(undefined);

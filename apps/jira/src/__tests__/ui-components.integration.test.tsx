@@ -376,18 +376,17 @@ describe('Real Phase 1 UI Components', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('ENGS-30')).toBeInTheDocument();
-      expect(screen.getByText('Effective: CONFIRMED_VIOLATION')).toBeInTheDocument();
-      expect(screen.getByText('Payment service forbids Redis per DEC-002.')).toBeInTheDocument();
+      expect(screen.getByText('Conflicts with decision')).toBeInTheDocument();
+      expect(screen.getByText('Mentions introducing Redis.')).toBeInTheDocument();
+      expect(screen.getByText(/DEC-002 — Forbid Redis/)).toBeInTheDocument();
     });
 
-    // Toggle light <-> dark theme cleanly
-    fireEvent.click(screen.getByRole('button', { name: /Switch to light theme/i }));
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    fireEvent.click(screen.getByRole('button', { name: /Switch to dark theme/i }));
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    // Primary next action for a conflict is Request exception
+    expect(screen.getByRole('button', { name: 'Request exception' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText(/Ask Rovo About Issue/i));
+    // Collapsed Details holds Re-check issue and Ask Rovo about this issue
+    expect(screen.getByText('Details')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ask Rovo about this issue/i }));
     await waitFor(() => {
       expect(mockRovoOpen).toHaveBeenCalledTimes(1);
     });

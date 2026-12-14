@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import '@atlaskit/css-reset';
 import { IssuePanelApp } from './App';
 import { ForgeProvider } from '../../hooks/ForgeProvider';
 import { ThemeProvider } from '../theme/ThemeContext';
