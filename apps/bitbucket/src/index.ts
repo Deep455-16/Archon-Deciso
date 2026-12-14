@@ -161,7 +161,10 @@ async function runPullRequestEvaluation(input: {
   readonly fallbackDestCommit?: string | undefined;
   readonly actorId?: string | undefined;
   readonly recordInLedger: boolean;
-}): Promise<PullRequestCheckResult> {
+}): Promise<{
+  readonly result: PullRequestCheckResult;
+  readonly snapshotSource: string;
+}> {
   const details = await fetchPullRequestDetails(
     input.workspaceId,
     input.repoId,
@@ -186,19 +189,22 @@ async function runPullRequestEvaluation(input: {
     destinationRef,
   );
 
-  return evaluatePullRequestChange(store, {
-    prId: details.id,
-    title: details.title || input.fallbackTitle || `PR #${input.pullRequestId}`,
-    description: details.description || input.fallbackDescription || '',
-    repositorySlug: input.repoSlug,
-    sourceBranch: details.sourceBranch ?? input.fallbackSourceBranch,
-    destinationBranch: details.destinationBranch ?? input.fallbackDestBranch,
-    author: details.authorDisplayName,
-    unifiedDiff: diffText,
-    actorId: input.actorId,
+  return {
+    result: evaluatePullRequestChange(store, {
+      prId: details.id,
+      title: details.title || input.fallbackTitle || `PR #${input.pullRequestId}`,
+      description: details.description || input.fallbackDescription || '',
+      repositorySlug: input.repoSlug,
+      sourceBranch: details.sourceBranch ?? input.fallbackSourceBranch,
+      destinationBranch: details.destinationBranch ?? input.fallbackDestBranch,
+      author: details.authorDisplayName,
+      unifiedDiff: diffText,
+      actorId: input.actorId,
+      snapshotSource,
+      recordInLedger: input.recordInLedger,
+    }),
     snapshotSource,
-    recordInLedger: input.recordInLedger,
-  });
+  };
 }
 
 /**
@@ -234,7 +240,7 @@ export async function prEventTrigger(event: BitbucketPrTriggerEvent): Promise<{
   }
 
   try {
-    const result = await runPullRequestEvaluation({
+    const { result, snapshotSource } = await runPullRequestEvaluation({
       workspaceId,
       repoId,
       repoSlug,
@@ -265,6 +271,20 @@ export async function prEventTrigger(event: BitbucketPrTriggerEvent): Promise<{
       result.markdownReport,
     );
 
+    console.info(
+      JSON.stringify({
+        handler: 'prEventTrigger',
+        eventType: event.eventType ?? 'unknown',
+        repoSlug,
+        pullRequestId,
+        analysisStatus: 'evaluated',
+        verdict: result.evaluation.effectiveVerdict,
+        citedDecisionIds: result.advisoryMergeCheck.citedDecisionIds,
+        snapshotSource,
+        commentAction: commentOutcome.action,
+      }),
+    );
+
     return {
       processed: true,
       analysisStatus: 'evaluated',
@@ -291,6 +311,18 @@ export async function prEventTrigger(event: BitbucketPrTriggerEvent): Promise<{
     } catch {
       // If commenting also fails (e.g. missing write scope), preserve failure state without throwing unhandled
     }
+
+    console.warn(
+      JSON.stringify({
+        handler: 'prEventTrigger',
+        eventType: event.eventType ?? 'unknown',
+        repoSlug,
+        pullRequestId,
+        analysisStatus: status,
+        commentAction,
+        reason,
+      }),
+    );
 
     return {
       processed: true,
@@ -328,7 +360,7 @@ export async function advisoryMergeCheck(
   }
 
   try {
-    const result = await runPullRequestEvaluation({
+    const { result, snapshotSource } = await runPullRequestEvaluation({
       workspaceId,
       repoId,
       repoSlug,
@@ -336,6 +368,18 @@ export async function advisoryMergeCheck(
       recordInLedger: false,
     });
     const mergeCheck: AdvisoryMergeCheckResult = result.advisoryMergeCheck;
+    console.info(
+      JSON.stringify({
+        handler: 'advisoryMergeCheck',
+        trigger: event.trigger?.type ?? 'unknown',
+        repoSlug,
+        pullRequestId,
+        analysisStatus: 'evaluated',
+        verdict: mergeCheck.verdict,
+        citedDecisionIds: mergeCheck.citedDecisionIds,
+        snapshotSource,
+      }),
+    );
     return {
       success: mergeCheck.success,
       analysisStatus: 'evaluated',
@@ -344,6 +388,16 @@ export async function advisoryMergeCheck(
   } catch (err) {
     const { status, reason } = classifyFailure(err);
     const label = status === 'unavailable' ? 'ANALYSIS UNAVAILABLE' : 'ANALYSIS FAILED';
+    console.warn(
+      JSON.stringify({
+        handler: 'advisoryMergeCheck',
+        trigger: event.trigger?.type ?? 'unknown',
+        repoSlug,
+        pullRequestId,
+        analysisStatus: status,
+        reason,
+      }),
+    );
     return {
       success: true,
       analysisStatus: status,
