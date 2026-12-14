@@ -1,40 +1,45 @@
 # Enterprise Readiness Report — Archon-Deciso
 
-Branch: `feature/archon-enterprise-readiness`. Deployed to the **development** environment only (`one-atlas-sqpm.atlassian.net: Jira` Version 2 `Up-to-date`; Bitbucket app deployed but not yet installed).
+Branch: `feature/archon-enterprise-readiness`. Deployed to the **development** environment only:
+- `Archon-Deciso` (Jira): `one-atlas-sqpm.atlassian.net: Jira` (`5b6010da-329c-4a6a-a098-5f14ff3669f7`), `development`, Version `2`, `Up-to-date`
+- `Archon-Deciso Bitbucket`: `https://bitbucket.org/one-atlas-sqpm/: Bitbucket` (`ed50ceb7-99ee-4159-8f6a-efb3cdce5bc2`), `development`, Version `2`, `Up-to-date`, scopes `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`, `read:repository:bitbucket`, `storage:app`
 
-## 1. Verified by automated runs & local browser visual check
+## 1. Automated Tests, Build & Visual Check (2.C)
 
-| Check | Result |
-|---|---|
-| Engine tests (`packages/engine`) | 166 passed (12 files; includes 3 synthetic enterprise tests) |
-| Bitbucket app tests (`apps/bitbucket`) | 6 passed (1 file; includes unavailable-snapshot isolation test) |
-| Jira app tests (`apps/jira`) | 104 passed (8 files; includes 7 Part 2 isolation tests + 3 final cross-verification & UI regression tests) |
-| Build / Typecheck / ESLint (`src`) | Clean across all 3 workspaces (`vite build` issue-panel & global-page succeeded) |
-| `forge lint` (`apps/jira`, `apps/bitbucket`) | No issues found (Forge CLI permission linter printed an "Unknown product" warning for Jira) |
-| `forge deploy -e development` | Both `apps/jira` and `apps/bitbucket` deployed (`one-atlas-sqpm.atlassian.net: Jira` Version 2 `Up-to-date`) |
-| Visual Browser Check 2.C (`http://localhost:4173` preview) | **VERIFIED** via built-in browser (`1440x900` dark/light & collapsed sidebar `68px` persisted, `820x1024` tablet, `390x844` mobile zero horizontal overflow after wrapping header controls; `0` console errors, `0` failed network requests) |
+| Check | Status | Result |
+|---|---|---|
+| Engine unit/scenario suite (`packages/engine`) | VERIFIED | 166 passed (12 files; includes 3 synthetic enterprise tests) |
+| Bitbucket PR app suite (`apps/bitbucket`) | VERIFIED | 6 passed (1 file; includes unavailable-snapshot isolation test) |
+| Jira app suite (`apps/jira`) | VERIFIED | 104 passed (8 files; includes 7 Part 2 isolation tests + 3 connected scenario/regression tests) |
+| Build / Typecheck / ESLint (`src`) | VERIFIED | Clean across all 3 workspaces (`vite build` issue-panel & global-page succeeded) |
+| `forge lint` (`apps/jira`, `apps/bitbucket`) | VERIFIED | No issues found (Forge permission linter printed an "Unknown product" warning for Jira) |
+| Visual Browser Check 2.C (`http://localhost:4173` preview) | VERIFIED | `1440x900` dark/light & collapsed sidebar `68px` (`12/12` icons, persisted across reload), `820x1024` tablet, `390x844` mobile zero horizontal overflow (`deltaX: 0px`), `0` console errors, `0` failed requests |
 
-## 2. Genuine defects caught & fixed during cross-verification
-1. **Missing `Approval Center` route & view (`LandingPage` -> `App.tsx`)**: Added `apps/jira/src/ui/components/ApprovalCenter.tsx` wired to `approveDecision`, `rejectDecision`, `approveException`, `rejectException`, and registered `approvals` in `navItems` and route rendering.
-2. **Collapsed sidebar (`68px`) icon visibility**: Added crisp monochrome icon badges across all 12 navigation items in `apps/jira/src/ui/global-page/App.tsx` (`12/12` visible when collapsed).
-3. **`RovoIntelligenceCenter` mode-switch & `initialPrompt` isolation**: Switching `Connected` <-> `Demo Sandbox` now clears stale thread state and reloads `listInvestigations` for the selected mode; `initialPrompt` updates prefill `query`.
-4. **Mobile `390x844` header button horizontal overflow**: Added `flexWrap: 'wrap'` on header action controls in `App.tsx` and hid `.ad-collapse-btn` below `960px` in `theme.css` (`deltaX: 0px` verified in browser).
+## 2. Live Jira & Rovo Verification (Check 2.A — `https://one-atlas-sqpm.atlassian.net`) — VERIFIED
+- **Deployed Global Page (`/jira/apps/54957888-22bd-49c0-aa68-194f7eb8ed9e/...`)**: Opened in Connected mode by default (`Connected` selected, zero Demo Sandbox banner).
+- **Decisions History (`Connected`)**: `0 Persisted` empty state displayed; zero `[SAMPLE]` decisions shown or leaked.
+- **Jira REST v3 Integration (`Sync Projects & Issues`)**: Authenticated as `Deep Mundra` (`712020:3a8d5777-09b7-4859-ad64-1c769b363d5c`), retrieved **25 live Jira projects** (`CLSD`, `CX`, `DESIGN`, `ENGS`, `EO`, `FAC`, `HAM`, `HR`, `INV`, `ITO`, `ITS`, `LEO`, `MC`, `MOB`, `MOBL`, `MP`, `MPLAT`, `MS`, `MSD`, `PLAT`, `PROC`, `SALES`, `SECOPS`, `TALLY`, `TD`), synced `60` components (`16` org graph nodes, `20` org subjects), and evaluated **20 real Jira issues** (`ENGS-30`, `CX-1`, `CX-7`..`10`, `HR-87`..`99`, `ITO-9641` — all honestly `NOT_GOVERNED` because Connected org storage holds `0` enacted decisions).
+- **Live Issue Panel (`/browse/ENGS-30`) & Gate A**: Rendered cleanly in Connected mode (`Effective: NOT_GOVERNED`, `Confidence: none`, `0 Findings`, honest abstention).
+- **Rovo Intelligence Persistence Across Reload**: Ran unseen query (`Kafka event bus between customer portal and support ticketing`), received `Task: infrastructure-migration` + honest missing-evidence abstention (`Cited Decisions (0)`), reloaded browser (`page.reload()`), and confirmed thread persisted in Forge KVS (`Investigations (2)`).
+- **Live Atlassian Rovo Chat (`Archon-Deciso Agent`)**: Tested all prompt groups in Jira `Ask Rovo`:
+  - `ENGS-30` evaluation -> `NOT_GOVERNED` + abstention; `Redis` decision search -> empty; pending approvals/exceptions -> empty (Connected mode only).
+  - `ask-whatif` on `DEC-002` -> failed cleanly (`Target decision "DEC-002" not found for what-if simulation`, confirmed in live `forge logs -e development` timestamp `2026-12-14T10:57:04.165Z`).
+  - `ask-pr-diff` (`ioredis@5.3.0`) -> `NOT_GOVERNED`, `Success (Advisory Only)` against empty Connected store.
+  - `ask-evaluate-proposal` (`Adopt Redis cache`) -> Gate B Pass-0 `ESCALATE` (`one-way-door`, `decider-resolvable` warn, target `unresolved`) + contextual follow-up returning exact provenance.
+  - Missing-evidence query (`quantum-hologram shaders on Mars rovers`) -> honest abstention.
 
-## 3. Data isolation & connected scenario verification (automated integration + preview)
-- Connected mode reads/writes only `org:*` KVS keys, starts empty (`getDecisionsHistory` returns `[]` even after Demo Sandbox is opened), and throws if `isSample` records attempt persistence into `org:*`.
-- Demo Sandbox uses separate `demo:*` keys and is opt-in via the header switch (`Demo Sandbox` amber warning banner).
-- Rovo actions are connected-mode only; Jira API `403` and `500` errors propagate honestly without sample fallback.
-- Bitbucket analysis throws `PrAnalysisFailure('unavailable', ...)` when no governance snapshot exists; no `[SAMPLE]` fallback.
-- `apps/jira/src/__tests__/final-cross-verification.integration.test.tsx` verifies all 9 enterprise scenarios + Decisions History on non-sample `org:*` records (with mocked `@forge/kvs` and `@forge/api`).
+## 3. Live Bitbucket PR Verification (Check 2.B — `one-atlas-sqpm/archon-pr-test`) — PARTIALLY VERIFIED / BLOCKED
+- **VERIFIED (`forge install`)**: Installed `Archon-Deciso Bitbucket` (`ed50ceb7-99ee-4159-8f6a-efb3cdce5bc2`) into `https://bitbucket.org/one-atlas-sqpm/` in `development` ONLY with exact 4 scopes (`read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`, `read:repository:bitbucket`, `storage:app`), Status `Up-to-date`.
+- **BLOCKED (Live PR creation & event test in `one-atlas-sqpm/archon-pr-test`)**:
+  - `https://bitbucket.org/one-atlas-sqpm/archon-pr-test` returned **HTTP 404** (`Repository not found`).
+  - `https://bitbucket.org/one-atlas-sqpm/`, `workspace/overview/`, and `workspace/settings` returned **HTTP 403** (`You're currently blocked from this page... request disabling IP allowlisting to add your IP address (49.43.177.7)`).
+  - `apps/bitbucket` `forge logs -e development` returned empty output (no PR triggers have executed yet).
+- **Where `apps/bitbucket` reads `DEC-002` from (code-verified in `apps/bitbucket/src/index.ts`)**:
+  1. Primary: repository file `.archon-deciso/governance.json` on the PR's destination branch/commit via `GET /2.0/repositories/{workspace}/{repo}/src/{ref}/.archon-deciso/governance.json` (`fetchRepoGovernanceSnapshot`). Must pass `parseGovernanceSnapshotBundle` SHA-256 verification.
+  2. Secondary: Bitbucket workspace Forge KVS key `governance:snapshot` (only if repo file is missing).
+  3. Zero `[SAMPLE]` fallback: if neither exists, throws `PrAnalysisFailure('unavailable', ...)`; if corrupted/tampered, throws `PrAnalysisFailure('failed', ...)`.
+  4. Note on origin of `.archon-deciso/governance.json`: `DEC-002` (`[SAMPLE] Payment services must not introduce Redis as an external dependency`) only exists in Demo Sandbox (`demo:*` keyspace) or when a real Connected-mode decision is proposed and approved; exporting Demo Sandbox snapshot was tested in Jira (`checksumSha256: cc7efe4fdc78a6d350dc39f02aef2bfa138fd8df63065adae93803ce1c7801b5`, `4` decisions, `2026-12-14T10:54:49.173Z`).
 
-## 4. Synthetic benchmark (NOT real organisation data)
-From `packages/engine/test/enterprise-scenarios-and-accuracy.test.ts` (6 services, 2 approved decisions, generated in-test):
-- Labelled classification cases: **6/6 correct** (direct violations, unrelated changes, removal case, decision-scoped negative). Small synthetic suite only.
-- p95 per-evaluation latency: `2.65 ms` (single run, one machine).
-- Transitive case (change on `checkout-web`, two hops from governed `ledger-service`): classified `POTENTIAL_CONFLICT`.
-- Scale: 200 evaluations over a 500-node dependency chain completed in `56 ms` total.
-
-## 5. BLOCKED — Requires user authentication & workspace installation approval
-- **Check 2.A — Live Jira & Rovo Chat (`https://one-atlas-sqpm.atlassian.net`): BLOCKED (`AUTH_REQUIRED`)** — built-in browser redirected to `https://id.atlassian.com/login`. User must sign in to test the deployed Global Page, Decisions History, Investigation persistence, and live Rovo Chat across the 10 actions.
-- **Check 2.B — Bitbucket workspace installation & live PR event (`https://bitbucket.org/dashboard/overview`): BLOCKED (`AUTH_REQUIRED` & Not Installed)** — `forge install list` confirms `Archon-Deciso Bitbucket` is not installed anywhere, and Bitbucket Cloud redirected to `https://id.atlassian.com/login`. User sign-in and workspace approval are required before installing and opening an unmerged `ioredis` test PR.
-- Real-company-scale evaluation against live customer Jira/Bitbucket history: cannot run until live cloud authentication is completed.
+## 4. Synthetic Benchmark & Remaining Limitations
+- Synthetic accuracy benchmark (`packages/engine/test/enterprise-scenarios-and-accuracy.test.ts`, generated in-test, `isSample: false`): **6/6** labelled cases, p95 `2.65 ms`, `56 ms` across 200 evaluations over a 500-node chain. Not real customer workload telemetry.
+- External company scale validation & live Bitbucket `ioredis` PR event delivery remain blocked until `49.43.177.7` is allowlisted (or IP allowlisting disabled / VPN active) and `one-atlas-sqpm/archon-pr-test` is created/accessible.
