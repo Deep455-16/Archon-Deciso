@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { ForgeProvider, useForge } from '../hooks/ForgeProvider';
 import { App } from '../ui/global-page/App';
@@ -258,7 +258,11 @@ describe('Real Phase 1 UI Components', () => {
     });
 
     // Navigate to Decision Registry
-    fireEvent.click(screen.getByText('Decision Registry'));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Primary navigation' })).getByText(
+        'Decision Registry',
+      ),
+    );
     await waitFor(() => {
       expect(screen.getByText('[SAMPLE] Forbid Redis in payment services')).toBeInTheDocument();
     });
@@ -434,6 +438,7 @@ describe('Real Phase 1 UI Components', () => {
       </ThemeProvider>,
     );
 
+    fireEvent.click(screen.getByText('Demo Sandbox'));
     await waitFor(() => {
       expect(screen.getByText('PR Checks')).toBeInTheDocument();
     });
@@ -441,6 +446,7 @@ describe('Real Phase 1 UI Components', () => {
     await waitFor(() => {
       expect(screen.getByText('Run Advisory PR Decision Check')).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByText('Load [SAMPLE] ioredis fixture'));
     fireEvent.click(screen.getByText('Run Advisory PR Decision Check'));
     await waitFor(() => {
       expect(screen.getByText('success: true (Non-Blocking)')).toBeInTheDocument();
@@ -551,7 +557,7 @@ describe('Real Phase 1 UI Components', () => {
     // Verify LandingPage renders first with Hero headline & CTA
     await waitFor(() => {
       expect(
-        screen.getByText('Engineering decisions. Intelligent impact. Enforceable governance.'),
+        screen.getByText('Engineering Decisions. Intelligent Impact. Enforceable Governance.'),
       ).toBeInTheDocument();
     });
 

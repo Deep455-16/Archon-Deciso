@@ -376,6 +376,7 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
       'evaluatePullRequestDiff',
       {
         prId: 77,
+        mode: 'demo',
         repositorySlug: 'payment-processing-service',
         title: 'feat(payments): introduce ioredis cache',
         unifiedDiff: [
@@ -405,7 +406,7 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
     expect(prRes.markdownReport).toContain('Advisory Only — Merge Not Blocked');
     expect(prRes.evaluation.groundedExplanation.summary).toContain('DEC-002');
 
-    const snapshot = (await callResolver('exportGovernanceSnapshot', {}, 'acc-proposer')) as {
+    const snapshot = (await callResolver('exportGovernanceSnapshot', { mode: 'demo' }, 'acc-proposer')) as {
       format: string;
       checksumSha256: string;
       decisions: Array<{ id: string }>;

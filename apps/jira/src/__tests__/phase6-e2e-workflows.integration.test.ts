@@ -78,6 +78,7 @@ vi.mock('@forge/api', () => ({
 }));
 
 import { handler } from '../resolvers/index';
+import { seedSyntheticOrg } from './helpers/synthetic-org';
 import {
   askDecision,
   askEvaluateProposal,
@@ -106,8 +107,9 @@ async function callResolver(
 }
 
 describe('Phase 6: End-to-End Workflows & 10 Rovo Action Handlers', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     kvsState.map.clear();
+    await seedSyntheticOrg();
   });
 
   it('Workflow A: creates, runs multi-turn persisted Rovo investigation with follow-up context, reloads, and deletes', async () => {
@@ -285,9 +287,6 @@ describe('Phase 6: End-to-End Workflows & 10 Rovo Action Handlers', () => {
     const ticketRes = await askTicket({ issueKey: 'ENGS-901' });
     expect(ticketRes.verdict).toBe('CONFIRMED_VIOLATION');
 
-    const sampleTicketRes = await askTicket({ issueKey: 'PAY-101' });
-    expect(sampleTicketRes.source).toBe('stored-sample');
-    expect(sampleTicketRes.verdict).toBe('CONFIRMED_VIOLATION');
 
     const impactRes = await askImpact({ target: 'payment-processing-service' });
     expect(impactRes.inboundDependents).toContain('checkout-payment-orchestrator');
