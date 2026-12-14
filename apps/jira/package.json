@@ -8,7 +8,7 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && npm run build:ui",
-    "build:ui": "UI=issue-panel vite build && UI=global-page vite build",
+    "build:ui": "cross-env UI=issue-panel vite build && cross-env UI=global-page vite build"
     "dev": "vite build --config vite.config.ts --watch",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint src --ext .ts,.tsx",
