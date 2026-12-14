@@ -10,6 +10,7 @@ import {
   type UiDecision,
   type UiGraphData,
 } from '../theme/styles';
+import { ArchonLogo } from './ArchonLogo';
 
 interface InvestigationResponse {
   readonly query: string;
@@ -56,6 +57,83 @@ interface InvestigationResponse {
     }>;
   };
   readonly rovoPrompt: string;
+  readonly taskCategory?: string;
+  readonly epistemicBreakdown?: {
+    readonly verifiedFacts: readonly string[];
+    readonly persistedDecisions: ReadonlyArray<{
+      readonly id: string;
+      readonly title: string;
+      readonly status: string;
+      readonly isSample: boolean;
+    }>;
+    readonly deterministicEvaluation?: {
+      readonly overallVerdict: string;
+      readonly effectiveVerdict: string;
+      readonly confidence: string;
+      readonly findingsCount: number;
+    };
+    readonly hypotheticalOutcome?: string;
+    readonly approvalRequirements: ReadonlyArray<{
+      readonly decisionId: string;
+      readonly tier: string;
+      readonly quorum: number;
+      readonly owner: string;
+      readonly approvers: readonly string[];
+    }>;
+    readonly missingEvidence: readonly string[];
+  };
+}
+
+function EpistemicBreakdownView({
+  breakdown,
+}: {
+  readonly breakdown: NonNullable<InvestigationResponse['epistemicBreakdown']>;
+}) {
+  const sections: Array<{ title: string; items: string[] }> = [
+    { title: 'Verified facts', items: [...breakdown.verifiedFacts] },
+    {
+      title: 'Persisted decisions',
+      items: breakdown.persistedDecisions.map(
+        (d) => `${d.id} — ${d.title} (${d.status})${d.isSample ? ' [SAMPLE]' : ''}`,
+      ),
+    },
+    {
+      title: 'Deterministic evaluation',
+      items: breakdown.deterministicEvaluation
+        ? [
+            `Effective verdict ${breakdown.deterministicEvaluation.effectiveVerdict} (${breakdown.deterministicEvaluation.confidence}), ${breakdown.deterministicEvaluation.findingsCount} finding(s)`,
+          ]
+        : [],
+    },
+    {
+      title: 'Hypothetical outcome (not active)',
+      items: breakdown.hypotheticalOutcome ? [breakdown.hypotheticalOutcome] : [],
+    },
+    {
+      title: 'Approval requirements',
+      items: breakdown.approvalRequirements.map(
+        (a) => `${a.decisionId}: tier ${a.tier}, quorum ${a.quorum}, owner ${a.owner}`,
+      ),
+    },
+    { title: 'Missing evidence', items: [...breakdown.missingEvidence] },
+  ];
+  const visible = sections.filter((s) => s.items.length > 0);
+  if (visible.length === 0) return null;
+  return (
+    <details style={{ fontSize: '12px', color: THEME.textSecondary }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Evidence breakdown</summary>
+      {visible.map((s) => (
+        <div key={s.title} style={{ marginTop: '8px' }}>
+          <div style={{ fontWeight: 600, color: THEME.textPrimary }}>{s.title}</div>
+          <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
+            {s.items.map((item, i) => (
+              <li key={i}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </details>
+  );
 }
 
 interface PersistedTurn {
@@ -537,10 +615,13 @@ export function RovoIntelligenceCenter({
                     : 'Rovo Chat Disabled on Site (Deterministic Engine Active)'}
               </span>
             </div>
-            <h2 style={{ margin: '8px 0 4px', fontSize: '20px', fontWeight: 700, color: THEME.textPrimary }}>
+            <h2 style={{ margin: '8px 0 4px', fontSize: '20px', fontWeight: 700, color: THEME.textPrimary, display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <ArchonLogo variant="symbol" size={26} />
+              <span>
               {activeInvestigation
                 ? activeInvestigation.title
                 : `Hello, ${actor.displayName.split(' ')[0] || 'Engineer'} — Start New Investigation`}
+              </span>
             </h2>
             <p style={{ margin: 0, fontSize: '13px', color: THEME.textSecondary }}>
               Deterministic graph & Gate A reasoning runs first against {decisions.length} persisted decisions; follow-ups preserve thread context and launch Atlassian Rovo Chat anytime.
@@ -804,6 +885,13 @@ export function RovoIntelligenceCenter({
                         </div>
                       ))}
                     </div>
+                  )}
+
+                  {turn.result.taskCategory && turn.result.taskCategory !== 'general' && (
+                    <span style={{ ...SHARED_STYLES['badge'] }}>Task: {turn.result.taskCategory}</span>
+                  )}
+                  {turn.result.epistemicBreakdown && (
+                    <EpistemicBreakdownView breakdown={turn.result.epistemicBreakdown} />
                   )}
 
                   {turn.result.pendingApprovals.decisions.length > 0 &&
