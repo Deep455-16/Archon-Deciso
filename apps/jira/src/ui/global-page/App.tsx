@@ -1,25 +1,36 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { rovo } from '@forge/bridge';
+import Badge from '@atlaskit/badge';
+import Button from '@atlaskit/button/new';
+import { DropdownItem, DropdownItemGroup } from '@atlaskit/dropdown-menu';
+import { DropdownMenu } from '@atlaskit/dropdown-menu/dropdown-menu';
+import Lozenge from '@atlaskit/lozenge';
+import ModalDialog, {
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
+} from '@atlaskit/modal-dialog';
+import PageHeader from '@atlaskit/page-header';
+import SectionMessage, { SectionMessageAction } from '@atlaskit/section-message';
+import Spinner from '@atlaskit/spinner';
+import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
+import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
-import { DecisionDetailModal } from '../components/DecisionDetailModal';
 import { ApprovalCenter } from '../components/ApprovalCenter';
-import { ArchonLogo } from '../components/ArchonLogo';
-import { DecisionRegistry } from '../components/DecisionRegistry';
-import { DecisionsHistory } from '../components/DecisionsHistory';
-import { GateAEvaluatorView } from '../components/GateAEvaluatorView';
-import { JiraIntegrationView } from '../components/JiraIntegrationView';
+import { DecisionDetailModal } from '../components/DecisionDetailModal';
+import { DecisionsTab } from '../components/DecisionsTab';
 import { DriftDashboard } from '../components/DriftDashboard';
 import { ExceptionManager } from '../components/ExceptionManager';
+import { GateAEvaluatorView } from '../components/GateAEvaluatorView';
 import { GraphVisualization } from '../components/GraphVisualization';
-import { IntelligenceDashboard } from '../components/IntelligenceDashboard';
-import { LandingPage } from '../components/LandingPage';
+import { JiraIntegrationView } from '../components/JiraIntegrationView';
 import { NewDecisionModal } from '../components/NewDecisionModal';
 import { PullRequestAnalyzer } from '../components/PullRequestAnalyzer';
 import { RovoIntelligenceCenter } from '../components/RovoIntelligenceCenter';
 import { WhatIfSimulator } from '../components/WhatIfSimulator';
 import {
-  SHARED_STYLES,
-  THEME,
   type AppTab,
   type UiActor,
   type UiAuditEntry,
@@ -31,7 +42,6 @@ import {
 import { ThemeToggle } from '../theme/ThemeContext';
 
 export type NavTab = AppTab | 'overview';
-type GovernanceSubTab = 'exceptions' | 'drift';
 
 interface DashboardOverviewResponse {
   readonly decisions: UiDecision[];
@@ -55,38 +65,17 @@ interface DashboardOverviewResponse {
   };
 }
 
+interface GovernanceSnapshotExportBundle {
+  readonly isSample?: boolean;
+  readonly checksum?: string;
+  readonly decisions?: unknown[];
+}
+
 export function App() {
   const { invoke, loading, error, mode, setMode } = useForge();
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('archon-deciso-sidebar-collapsed') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedTabIndex, setSelectedTabIndex] = useState(0);
   const [historyRefreshSignal, setHistoryRefreshSignal] = useState(0);
   const [prefillPrompt, setPrefillPrompt] = useState<string | undefined>(undefined);
-
-  const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('archon-deciso-sidebar-collapsed', next ? '1' : '0');
-      } catch {
-        /* storage unavailable */
-      }
-      return next;
-    });
-  };
-
-  const navigate = (tab: NavTab, prompt?: string) => {
-    setPrefillPrompt(prompt);
-    setActiveTab(tab);
-    setDrawerOpen(false);
-  };
-  const [govSubTab, setGovSubTab] = useState<GovernanceSubTab>('exceptions');
   const [rovoEnabled, setRovoEnabled] = useState<boolean | null>(null);
 
   const [actor, setActor] = useState<UiActor>({
@@ -108,6 +97,13 @@ export function App() {
 
   const [showNewModal, setShowNewModal] = useState(false);
   const [modalDecisionId, setModalDecisionId] = useState<string | null>(null);
+  const [showJiraModal, setShowJiraModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportJson, setExportJson] = useState<string | null>(null);
+  const [exportIsSample, setExportIsSample] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportCopied, setExportCopied] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
@@ -144,344 +140,209 @@ export function App() {
       .catch(() => setRovoEnabled(false));
   }, [loadDashboard, mode]);
 
+  const openExportModal = async () => {
+    setShowExportModal(true);
+    setExportBusy(true);
+    setExportError(null);
+    setExportCopied(false);
+    try {
+      const bundle = (await invoke('exportGovernanceSnapshot', {})) as GovernanceSnapshotExportBundle;
+      setExportIsSample(Boolean(bundle?.isSample || mode === 'demo'));
+      setExportJson(JSON.stringify(bundle, null, 2));
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to export rules for Bitbucket.');
+      setExportJson(null);
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const handleCopyExportJson = async () => {
+    if (!exportJson) return;
+    try {
+      await navigator.clipboard.writeText(exportJson);
+      setExportCopied(true);
+    } catch {
+      setExportCopied(false);
+      setExportError('Clipboard access was blocked by the browser. Use Download JSON instead.');
+    }
+  };
+
+  const handleDownloadExportJson = () => {
+    if (!exportJson) return;
+    const blob = new Blob([exportJson], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'governance.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const navigateFromChild = (tab: NavTab, prompt?: string) => {
+    setPrefillPrompt(prompt);
+    switch (tab) {
+      case 'approvals':
+        setSelectedTabIndex(1);
+        break;
+      case 'graph':
+      case 'whatif':
+      case 'gate-a':
+      case 'pr':
+        setSelectedTabIndex(2);
+        break;
+      case 'governance':
+        setSelectedTabIndex(3);
+        break;
+      case 'rovo':
+        setSelectedTabIndex(4);
+        break;
+      case 'jira':
+        setShowJiraModal(true);
+        break;
+      case 'home':
+      case 'registry':
+      case 'history':
+      case 'overview':
+      default:
+        setSelectedTabIndex(0);
+        break;
+    }
+  };
+
   const pendingDecisionsCount = decisions.filter(
     (d) => d.status === 'In Review' || d.status === 'Proposed',
   ).length;
   const pendingExceptionsCount = exceptions.filter((e) => e.status === 'pending').length;
+  const waitingForApprovalCount = pendingDecisionsCount + pendingExceptionsCount;
+  const followUpsCount = driftRecords.length + pendingExceptionsCount;
 
   const isLoadingOverview = loading['getDashboardOverview'] ?? false;
   const overviewError = error['getDashboardOverview'] ?? null;
 
-  const navItems: Array<{
-    readonly id: NavTab;
-    readonly icon: string;
-    readonly label: string;
-    readonly hint: string;
-    readonly badge?: number | undefined;
-  }> = [
-    { id: 'home', icon: '⌂', label: 'Product Overview', hint: 'Platform & pipeline' },
-    { id: 'rovo', icon: '✦', label: 'Rovo Intelligence', hint: 'Conversational core' },
-    { id: 'overview', icon: '◫', label: 'Dashboard', hint: 'Posture & queues' },
-    { id: 'graph', icon: '◈', label: 'Impact Cartographer', hint: `${graphData.nodes.length} nodes` },
-    { id: 'whatif', icon: '⇄', label: 'What-If Studio', hint: 'Simulate flips' },
-    { id: 'pr', icon: '⎇', label: 'PR Checks', hint: 'Bitbucket & diff gate' },
-    { id: 'gate-a', icon: '⚑', label: 'Gate A Evaluation', hint: 'Jira / change check' },
-    { id: 'jira', icon: '◎', label: 'Jira Integration', hint: 'Projects & sync' },
-    { id: 'history', icon: '◷', label: 'Decisions History', hint: 'Real decisions only' },
-    {
-      id: 'approvals',
-      icon: '✓',
-      label: 'Approval Center',
-      hint: 'Quorum & waivers',
-      badge:
-        pendingDecisionsCount + pendingExceptionsCount > 0
-          ? pendingDecisionsCount + pendingExceptionsCount
-          : undefined,
-    },
-    {
-      id: 'registry',
-      icon: '▤',
-      label: 'Decision Registry',
-      hint: `${decisions.length} records`,
-      badge: pendingDecisionsCount > 0 ? pendingDecisionsCount : undefined,
-    },
-    {
-      id: 'governance',
-      icon: '⚖',
-      label: 'Exceptions & Audit',
-      hint: `${driftRecords.length} drift`,
-      badge: pendingExceptionsCount > 0 ? pendingExceptionsCount : undefined,
-    },
-  ];
+  const headerActions = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: token('space.100', '8px'), flexWrap: 'wrap' }}>
+      <Button
+        appearance="subtle"
+        spacing="compact"
+        onClick={() => void loadDashboard()}
+        isDisabled={isLoadingOverview}
+      >
+        {isLoadingOverview ? 'Refreshing...' : 'Refresh'}
+      </Button>
+      <ThemeToggle compact />
+      <DropdownMenu trigger="More">
+        <DropdownItemGroup>
+          <DropdownItem onClick={() => setShowJiraModal(true)}>Sync Jira projects</DropdownItem>
+          <DropdownItem onClick={() => void openExportModal()}>Export for Bitbucket</DropdownItem>
+          {mode === 'connected' ? (
+            <DropdownItem onClick={() => setMode('demo')}>Try with sample data</DropdownItem>
+          ) : (
+            <DropdownItem onClick={() => setMode('connected')}>Return to live data</DropdownItem>
+          )}
+        </DropdownItemGroup>
+      </DropdownMenu>
+    </div>
+  );
 
   return (
-    <div className="ad-app-shell">
-      {/* Compact Left Navigation Rail (collapses cleanly on small screens) */}
-      <aside
-        aria-label="Primary navigation"
-        className={`ad-nav-rail${collapsed ? ' collapsed' : ''} ad-mobile-drawer${drawerOpen ? ' open' : ''}`}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ padding: '0 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <button
-              type="button"
-              onClick={() => setActiveTab('home')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '9px',
-                background: 'transparent',
-                border: 'none',
-                padding: 0,
-                textAlign: 'left',
-                cursor: 'pointer',
-              }}
-            >
-              <ArchonLogo variant="symbol" size={28} showWordmark={!collapsed} />
-            </button>
-            <button
-              type="button"
-              className="ad-collapse-btn"
-              onClick={toggleCollapsed}
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              style={SHARED_STYLES['btnSecondary']}
-            >
-              {collapsed ? '»' : '«'}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowNewModal(true)}
-            style={{
-              ...SHARED_STYLES['btnPrimary'],
-              width: '100%',
-              justifyContent: 'center',
-            }}
-          >
-            {collapsed ? '+' : '+ New Decision'}
-          </button>
-
-          <nav className="ad-nav-list">
-            {navItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigate(item.id)}
-                  title={item.label}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  style={{
-                    textAlign: 'left',
-                    padding: collapsed ? '8px' : '9px 11px',
-                    borderRadius: '8px',
-                    border: active ? `1px solid ${THEME.borderAccent}` : '1px solid transparent',
-                    background: active ? THEME.accentSoft : 'transparent',
-                    color: active ? THEME.accentText : THEME.textSecondary,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    justifyContent: collapsed ? 'center' : 'space-between',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
-                    <span
-                      aria-hidden="true"
-                      style={{
-                        width: '24px',
-                        height: '24px',
-                        borderRadius: '6px',
-                        flexShrink: 0,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        background: active ? THEME.accentSoft : THEME.bgInput,
-                        color: active ? THEME.accentText : THEME.textSecondary,
-                        border: `1px solid ${active ? THEME.borderAccent : THEME.border}`,
-                      }}
-                    >
-                      {item.icon}
-                    </span>
-                    <div style={collapsed ? { display: 'none' } : undefined}>
-                      <div
-                        style={{
-                          fontSize: '13px',
-                          fontWeight: active ? 600 : 500,
-                          color: active ? THEME.accentText : THEME.textPrimary,
-                        }}
-                      >
-                        {item.label}
-                      </div>
-                      <div style={{ fontSize: '11px', color: THEME.textMuted }}>{item.hint}</div>
-                    </div>
-                  </div>
-                  {item.badge !== undefined && !collapsed && (
-                    <span
-                      style={{
-                        ...SHARED_STYLES['badge'],
-                        background: THEME.amberSoft,
-                        color: THEME.amberText,
-                        border: '1px solid rgba(245, 158, 11, 0.35)',
-                      }}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="ad-rail-footer">
-          <div style={{ fontSize: '11px', color: THEME.textSecondary, padding: '0 6px' }}>
-            <div style={{ color: THEME.textMuted, marginBottom: '2px' }}>Authenticated Jira Actor</div>
-            <div style={{ fontWeight: 600, color: THEME.textPrimary }}>{actor.displayName}</div>
-            {actor.accountId && (
-              <div style={{ fontFamily: 'monospace', fontSize: '10px', color: THEME.textMuted }}>
-                {actor.accountId}
-              </div>
-            )}
-          </div>
-          <div style={{ padding: '0 6px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-            <span
-              style={{
-                ...SHARED_STYLES['badge'],
-                background: ledgerVerification.valid ? THEME.emeraldSoft : THEME.redSoft,
-                color: ledgerVerification.valid ? THEME.emeraldText : THEME.redText,
-                border: `1px solid ${
-                  ledgerVerification.valid
-                    ? 'rgba(16, 185, 129, 0.35)'
-                    : 'rgba(239, 68, 68, 0.4)'
-                }`,
-              }}
-            >
-              {ledgerVerification.valid
-                ? `SHA-256 Ledger OK (${ledgerVerification.checkedCount})`
-                : 'Ledger Check Alert'}
-            </span>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <header
-          style={{
-            padding: '12px 20px',
-            borderBottom: `1px solid ${THEME.border}`,
-            background: THEME.bgRail,
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '10px',
-          }}
+    <div
+      style={{
+        minHeight: '100vh',
+        background: token('elevation.surface'),
+        color: token('color.text'),
+        padding: `${token('space.200', '16px')} ${token('space.300', '24px')}`,
+        maxWidth: '1280px',
+        margin: '0 auto',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: token('space.200', '16px'),
+      }}
+    >
+      {mode === 'demo' && (
+        <SectionMessage
+          appearance="warning"
+          title="Sample data active ([SAMPLE])"
+          actions={[
+            <SectionMessageAction key="return-live" onClick={() => setMode('connected')}>
+              Return to live data
+            </SectionMessageAction>,
+          ]}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="ad-drawer-toggle"
-              aria-label="Open navigation menu"
-              onClick={() => setDrawerOpen((o) => !o)}
-              style={SHARED_STYLES['btnSecondary']}
-            >
-              ☰
-            </button>
-            <span style={{ fontSize: '14px', fontWeight: 600, color: THEME.textPrimary }}>
-              {navItems.find((n) => n.id === activeTab)?.label}
+          <p>
+            You are viewing isolated [SAMPLE] data. Your live Jira decisions and projects are not affected.
+          </p>
+        </SectionMessage>
+      )}
+
+      {toast && (
+        <SectionMessage
+          appearance="success"
+          actions={[
+            <SectionMessageAction key="dismiss-toast" onClick={() => setToast(null)}>
+              Dismiss
+            </SectionMessageAction>,
+          ]}
+        >
+          <p>{toast}</p>
+        </SectionMessage>
+      )}
+
+      <PageHeader actions={headerActions} disableTitleStyles={false}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span>Archon-Deciso</span>
+          {mode === 'demo' && <Lozenge appearance="moved">SAMPLE</Lozenge>}
+        </span>
+      </PageHeader>
+
+      <Tabs
+        id="archon-main-tabs"
+        shouldUnmountTabPanelOnChange
+        selected={selectedTabIndex}
+        onChange={(index) => setSelectedTabIndex(index)}
+      >
+        <TabList>
+          <Tab>Decisions</Tab>
+          <Tab>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <span>Approvals</span>
+              {waitingForApprovalCount > 0 && (
+                <Badge appearance="primary">{waitingForApprovalCount}</Badge>
+              )}
             </span>
-            <span
-              style={{
-                ...SHARED_STYLES['badge'],
-                background: rovoEnabled ? THEME.cyanSoft : THEME.codeBg,
-                color: rovoEnabled ? THEME.cyanText : THEME.textSecondary,
-                border: `1px solid ${
-                  rovoEnabled ? 'rgba(6, 182, 212, 0.35)' : THEME.border
-                }`,
-              }}
-            >
-              {rovoEnabled === null
-                ? 'Rovo: Checking'
-                : rovoEnabled
-                  ? 'Rovo Bridge Active'
-                  : 'Deterministic Engine Mode'}
+          </Tab>
+          <Tab>Impact</Tab>
+          <Tab>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <span>Follow-ups</span>
+              {followUpsCount > 0 && <Badge appearance="default">{followUpsCount}</Badge>}
             </span>
-          </div>
+          </Tab>
+          <Tab>Ask</Tab>
+          <Tab>About</Tab>
+        </TabList>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', maxWidth: '100%' }}>
-            <div role="group" aria-label="Data mode" style={{ display: 'flex', gap: '4px' }}>
-              <button
-                type="button"
-                aria-pressed={mode === 'connected'}
-                onClick={() => setMode('connected')}
-                style={mode === 'connected' ? SHARED_STYLES['btnPrimary'] : SHARED_STYLES['btnSecondary']}
-              >
-                Connected
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === 'demo'}
-                onClick={() => setMode('demo')}
-                style={mode === 'demo' ? SHARED_STYLES['btnPrimary'] : SHARED_STYLES['btnSecondary']}
-              >
-                Demo Sandbox
-              </button>
-            </div>
-            <ThemeToggle />
-            <button
-              type="button"
-              onClick={() => void loadDashboard()}
-              disabled={isLoadingOverview}
-              style={SHARED_STYLES['btnSecondary']}
-            >
-              {isLoadingOverview ? 'Syncing...' : 'Sync Data'}
-            </button>
-          </div>
-        </header>
-
-        <main className="ad-main-content">
-          {mode === 'demo' && (
-            <div role="alert" style={{ ...SHARED_STYLES['successBanner'], marginBottom: '16px', background: THEME.amberSoft, color: THEME.amberText }}>
-              Demo Sandbox: showing [SAMPLE] data stored separately from your organisation records.
-            </div>
-          )}
-          {toast && (
-            <div
-              role="status"
-              style={{
-                ...SHARED_STYLES['successBanner'],
-                marginBottom: '16px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <span>{toast}</span>
-              <button
-                type="button"
-                onClick={() => setToast(null)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: THEME.emeraldText,
-                  cursor: 'pointer',
-                  fontSize: '12px',
-                }}
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
-          {activeTab === 'home' && (
-            <LandingPage
-              actor={actor}
+        <TabPanel>
+          <div style={{ width: '100%', paddingTop: token('space.200', '16px') }}>
+            <DecisionsTab
+              decisions={decisions}
+              ledgerVerification={ledgerVerification}
+              domainCounts={domainCounts}
               mode={mode}
-              rovoEnabled={rovoEnabled}
-              onNavigate={(tab, prompt) => navigate(tab, prompt)}
-              onOpenDecision={(id) => setModalDecisionId(id)}
-              onOpenNewDecision={() => setShowNewModal(true)}
-              historyRefreshSignal={historyRefreshSignal}
-            />
-          )}
-
-          {activeTab === 'history' && (
-            <DecisionsHistory
-              onOpenDecision={(id) => setModalDecisionId(id)}
-              onProposeDecision={() => setShowNewModal(true)}
-              onOpenRovo={() => navigate('rovo')}
+              setMode={setMode}
+              loading={isLoadingOverview}
+              error={overviewError}
               refreshSignal={historyRefreshSignal}
+              onSelectDecision={(id) => setModalDecisionId(id)}
+              onCreateDecision={() => setShowNewModal(true)}
             />
-          )}
+          </div>
+        </TabPanel>
 
-          {activeTab === 'approvals' && (
+        <TabPanel>
+          <div style={{ width: '100%', paddingTop: token('space.200', '16px') }}>
             <ApprovalCenter
               actor={actor}
               decisions={decisions}
@@ -490,46 +351,19 @@ export function App() {
               onOpenNewDecision={() => setShowNewModal(true)}
               onRefresh={() => void loadDashboard()}
             />
-          )}
+          </div>
+        </TabPanel>
 
-          {activeTab === 'gate-a' && (
-            <GateAEvaluatorView
-              graphData={graphData}
-              rovoEnabled={rovoEnabled}
-              onRefreshOverview={() => void loadDashboard()}
-            />
-          )}
-
-          {activeTab === 'jira' && <JiraIntegrationView onSynced={() => void loadDashboard()} />}
-
-          {activeTab === 'rovo' && (
-            <RovoIntelligenceCenter
-              actor={actor}
-              rovoEnabled={rovoEnabled}
-              decisions={decisions}
-              graphData={graphData}
-              onOpenDecision={(id) => setModalDecisionId(id)}
-              onOpenNewDecision={() => setShowNewModal(true)}
-              onNavigate={(tab) => navigate(tab)}
-              initialPrompt={prefillPrompt}
-              onConsumeInitialPrompt={() => setPrefillPrompt(undefined)}
-            />
-          )}
-
-          {activeTab === 'overview' && (
-            <IntelligenceDashboard
-              actor={actor}
-              decisions={decisions}
-              exceptions={exceptions}
-              driftRecords={driftRecords}
-              ledger={ledger}
-              domainCounts={domainCounts}
-              onOpenDecision={(id) => setModalDecisionId(id)}
-              onNavigate={(tab) => navigate(tab)}
-            />
-          )}
-
-          {activeTab === 'graph' && (
+        <TabPanel>
+          <div
+            style={{
+              width: '100%',
+              paddingTop: token('space.200', '16px'),
+              display: 'flex',
+              flexDirection: 'column',
+              gap: token('space.300', '24px'),
+            }}
+          >
             <GraphVisualization
               graphData={graphData}
               decisions={decisions}
@@ -538,9 +372,6 @@ export function App() {
               loading={isLoadingOverview}
               error={overviewError}
             />
-          )}
-
-          {activeTab === 'whatif' && (
             <WhatIfSimulator
               decisions={decisions}
               graphData={graphData}
@@ -548,87 +379,69 @@ export function App() {
               loading={isLoadingOverview}
               error={overviewError}
             />
-          )}
-
-          {activeTab === 'pr' && <PullRequestAnalyzer rovoEnabled={rovoEnabled} />}
-
-          {activeTab === 'registry' && (
-            <DecisionRegistry
-              decisions={decisions}
+            <GateAEvaluatorView
               graphData={graphData}
+              rovoEnabled={rovoEnabled}
+              onRefreshOverview={() => void loadDashboard()}
+            />
+            <PullRequestAnalyzer rovoEnabled={rovoEnabled} />
+          </div>
+        </TabPanel>
+
+        <TabPanel>
+          <div
+            style={{
+              width: '100%',
+              paddingTop: token('space.200', '16px'),
+              display: 'flex',
+              flexDirection: 'column',
+              gap: token('space.300', '24px'),
+            }}
+          >
+            <ExceptionManager
               actor={actor}
+              exceptions={exceptions}
+              decisions={decisions}
               onRefresh={() => void loadDashboard()}
               loading={isLoadingOverview}
               error={overviewError}
             />
-          )}
+            <DriftDashboard
+              driftRecords={driftRecords}
+              ledger={ledger}
+              ledgerVerification={ledgerVerification}
+              onRefresh={() => void loadDashboard()}
+              onOpenDecision={(id) => setModalDecisionId(id)}
+              loading={isLoadingOverview}
+              error={overviewError}
+            />
+          </div>
+        </TabPanel>
 
-          {activeTab === 'governance' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={() => setGovSubTab('exceptions')}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: '8px',
-                    border: `1px solid ${
-                      govSubTab === 'exceptions' ? THEME.borderAccent : THEME.border
-                    }`,
-                    background:
-                      govSubTab === 'exceptions' ? THEME.accentSoft : THEME.bgSurface,
-                    color: govSubTab === 'exceptions' ? THEME.accentText : THEME.textSecondary,
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Time-Boxed Exceptions ({exceptions.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGovSubTab('drift')}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: '8px',
-                    border: `1px solid ${
-                      govSubTab === 'drift' ? THEME.borderAccent : THEME.border
-                    }`,
-                    background: govSubTab === 'drift' ? THEME.accentSoft : THEME.bgSurface,
-                    color: govSubTab === 'drift' ? THEME.accentText : THEME.textSecondary,
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Drift & SHA-256 Audit Ledger ({driftRecords.length} drift · {ledger.length} entries)
-                </button>
-              </div>
+        <TabPanel>
+          <div style={{ width: '100%', paddingTop: token('space.200', '16px') }}>
+            <RovoIntelligenceCenter
+              actor={actor}
+              rovoEnabled={rovoEnabled}
+              decisions={decisions}
+              graphData={graphData}
+              onOpenDecision={(id) => setModalDecisionId(id)}
+              onOpenNewDecision={() => setShowNewModal(true)}
+              onNavigate={(tab) => navigateFromChild(tab)}
+              initialPrompt={prefillPrompt}
+              onConsumeInitialPrompt={() => setPrefillPrompt(undefined)}
+            />
+          </div>
+        </TabPanel>
 
-              {govSubTab === 'exceptions' ? (
-                <ExceptionManager
-                  actor={actor}
-                  exceptions={exceptions}
-                  decisions={decisions}
-                  onRefresh={() => void loadDashboard()}
-                  loading={isLoadingOverview}
-                  error={overviewError}
-                />
-              ) : (
-                <DriftDashboard
-                  driftRecords={driftRecords}
-                  ledger={ledger}
-                  ledgerVerification={ledgerVerification}
-                  onRefresh={() => void loadDashboard()}
-                  onOpenDecision={(id) => setModalDecisionId(id)}
-                  loading={isLoadingOverview}
-                  error={overviewError}
-                />
-              )}
-            </div>
-          )}
-        </main>
-      </div>
+        <TabPanel>
+          <div style={{ width: '100%', paddingTop: token('space.200', '16px') }}>
+            <SectionMessage appearance="information" title="About Archon-Deciso">
+              <p>Loading platform overview...</p>
+            </SectionMessage>
+          </div>
+        </TabPanel>
+      </Tabs>
 
       {showNewModal && (
         <NewDecisionModal
@@ -637,7 +450,7 @@ export function App() {
           onClose={() => setShowNewModal(false)}
           onCreated={(decisionId) => {
             setShowNewModal(false);
-            setToast(`Proposed ${decisionId} — awaiting registered approver votes.`);
+            setToast(`Proposed ${decisionId} — waiting for required approver sign-off.`);
             setModalDecisionId(decisionId);
             void loadDashboard();
           }}
@@ -652,6 +465,103 @@ export function App() {
           onUpdated={() => void loadDashboard()}
         />
       )}
+
+      <ModalTransition>
+        {showJiraModal && (
+          <ModalDialog
+            width="large"
+            onClose={() => setShowJiraModal(false)}
+            label="Sync Jira projects"
+          >
+            <ModalHeader hasCloseButton closeButtonLabel="Close sync Jira projects">
+              <ModalTitle>Sync Jira projects</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <JiraIntegrationView onSynced={() => void loadDashboard()} />
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" onClick={() => setShowJiraModal(false)}>
+                Close
+              </Button>
+            </ModalFooter>
+          </ModalDialog>
+        )}
+      </ModalTransition>
+
+      <ModalTransition>
+        {showExportModal && (
+          <ModalDialog
+            width="large"
+            onClose={() => setShowExportModal(false)}
+            label="Export for Bitbucket"
+          >
+            <ModalHeader hasCloseButton closeButtonLabel="Close export for Bitbucket">
+              <ModalTitle>Export for Bitbucket</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: token('space.150', '12px') }}>
+                <p style={{ margin: 0, fontSize: '14px', color: token('color.text.subtle') }}>
+                  Commit this file at <code>.archon-deciso/governance.json</code> in your Bitbucket repository so pull request checks run with your approved decisions.
+                </p>
+
+                {exportIsSample && (
+                  <SectionMessage appearance="warning" title="Sample export ([SAMPLE])">
+                    <p>
+                      This export contains [SAMPLE] decisions from the sample workspace. Do not commit it to a production repository.
+                    </p>
+                  </SectionMessage>
+                )}
+
+                {exportError && (
+                  <SectionMessage appearance="error">
+                    <p>{exportError}</p>
+                  </SectionMessage>
+                )}
+
+                {exportBusy ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '16px 0' }}>
+                    <Spinner size="medium" />
+                    <span>Generating governance.json...</span>
+                  </div>
+                ) : (
+                  exportJson && (
+                    <>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <Button appearance="primary" onClick={handleDownloadExportJson}>
+                          Download governance.json
+                        </Button>
+                        <Button appearance="default" onClick={() => void handleCopyExportJson()}>
+                          {exportCopied ? 'Copied JSON' : 'Copy JSON'}
+                        </Button>
+                      </div>
+                      <pre
+                        style={{
+                          margin: 0,
+                          padding: token('space.150', '12px'),
+                          borderRadius: token('radius.small', '4px'),
+                          border: `1px solid ${token('color.border')}`,
+                          background: token('elevation.surface.sunken'),
+                          color: token('color.text'),
+                          fontSize: '11px',
+                          maxHeight: '320px',
+                          overflow: 'auto',
+                        }}
+                      >
+                        {exportJson}
+                      </pre>
+                    </>
+                  )
+                )}
+              </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" onClick={() => setShowExportModal(false)}>
+                Close
+              </Button>
+            </ModalFooter>
+          </ModalDialog>
+        )}
+      </ModalTransition>
     </div>
   );
 }

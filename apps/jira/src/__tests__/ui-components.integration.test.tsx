@@ -231,7 +231,7 @@ describe('Real Phase 1 UI Components', () => {
     mockRovoOpen.mockResolvedValue(undefined);
   });
 
-  it('renders Rovo-centric Global Page App and validates New Decision form inline without window.alert', async () => {
+  it('renders native 6-tab Global Page App and validates Create decision form inline without window.alert', async () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
     mockInvoke.mockImplementation(async (fn: string) => {
       if (fn === 'getCurrentActor') {
@@ -240,6 +240,9 @@ describe('Real Phase 1 UI Components', () => {
       if (fn === 'getDashboardOverview') {
         return sampleOverview;
       }
+      if (fn === 'getDecisionsHistory') {
+        return [];
+      }
       if (fn === 'searchJiraUsers') {
         return [{ accountId: 'acc-reviewer', displayName: 'Bob Reviewer' }];
       }
@@ -247,32 +250,26 @@ describe('Real Phase 1 UI Components', () => {
     });
 
     render(
-      <ForgeProvider>
-        <App />
-      </ForgeProvider>,
+      <ThemeProvider>
+        <ForgeProvider>
+          <App />
+        </ForgeProvider>
+      </ThemeProvider>,
     );
 
     await waitFor(() => {
       expect(screen.getByText('Archon-Deciso')).toBeInTheDocument();
-      expect(screen.getAllByText('Rovo Intelligence').length).toBeGreaterThan(0);
-    });
-
-    // Navigate to Decision Registry
-    fireEvent.click(
-      within(screen.getByRole('complementary', { name: 'Primary navigation' })).getByText(
-        'Decision Registry',
-      ),
-    );
-    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Decisions' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'About' })).toBeInTheDocument();
       expect(screen.getByText('[SAMPLE] Forbid Redis in payment services')).toBeInTheDocument();
     });
 
-    // Open New Decision Modal and trigger inline validation on empty submit
-    fireEvent.click(screen.getAllByText('+ New Decision')[0]!);
+    // Open Create decision modal and trigger inline validation on empty submit
+    fireEvent.click(screen.getByRole('button', { name: 'Create decision' }));
     await waitFor(() => {
-      expect(screen.getByText('Submit Decision Proposal')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Submit proposal' })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('Submit Decision Proposal'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit proposal' }));
     await waitFor(() => {
       expect(screen.getByText(/Title must be between 3 and 120 characters/i)).toBeInTheDocument();
     });
@@ -392,12 +389,13 @@ describe('Real Phase 1 UI Components', () => {
     });
   });
 
-  it('navigates to PR Checks tab and runs ioredis advisory PR diff evaluation', async () => {
+  it('navigates to Impact tab (PR checks) and runs ioredis advisory PR diff evaluation', async () => {
     mockInvoke.mockImplementation(async (fn: string) => {
       if (fn === 'getCurrentActor') {
         return { authenticated: true, accountId: 'acc-owner', displayName: 'Alice Proposer' };
       }
       if (fn === 'getDashboardOverview') return sampleOverview;
+      if (fn === 'getDecisionsHistory') return [];
       if (fn === 'evaluatePullRequestDiff') {
         return {
           prSubjectId: 'PR:payment-processing-service#101',
@@ -437,11 +435,12 @@ describe('Real Phase 1 UI Components', () => {
       </ThemeProvider>,
     );
 
-    fireEvent.click(screen.getByText('Demo Sandbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
     await waitFor(() => {
-      expect(screen.getByText('PR Checks')).toBeInTheDocument();
+      expect(screen.getByText('Try with sample data')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('PR Checks'));
+    fireEvent.click(screen.getByText('Try with sample data'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Impact' }));
     await waitFor(() => {
       expect(screen.getByText('Run Advisory PR Decision Check')).toBeInTheDocument();
     });
@@ -453,7 +452,7 @@ describe('Real Phase 1 UI Components', () => {
     });
   });
 
-  it('renders LandingPage CTAs, enters RovoIntelligenceCenter, runs an investigation, and handles + New Investigation cleanly', async () => {
+  it('navigates to Ask tab, runs an investigation, and handles + New Investigation cleanly', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => true);
     const savedThreads: Array<Record<string, unknown>> = [
       {
@@ -504,6 +503,7 @@ describe('Real Phase 1 UI Components', () => {
         return { authenticated: true, accountId: 'acc-owner', displayName: 'Alice Proposer' };
       }
       if (fn === 'getDashboardOverview') return sampleOverview;
+      if (fn === 'getDecisionsHistory') return [];
       if (fn === 'listInvestigations') return [...savedThreads];
       if (fn === 'runInvestigationTurn') {
         const created = {
@@ -553,15 +553,11 @@ describe('Real Phase 1 UI Components', () => {
       </ThemeProvider>,
     );
 
-    // Verify LandingPage renders first with Hero headline & CTA
     await waitFor(() => {
-      expect(
-        screen.getByText('Engineering Decisions. Intelligent Impact. Enforceable Governance.'),
-      ).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Ask' })).toBeInTheDocument();
     });
 
-    // Click primary Hero CTA -> opens Rovo Intelligence Center and loads saved thread INV-old-1
-    fireEvent.click(screen.getByText('Launch Rovo Intelligence'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Ask' }));
     await waitFor(() => {
       expect(screen.getByText('Retrieved 3 governing decision(s) across 1 matched service(s).')).toBeInTheDocument();
     });

@@ -1,8 +1,20 @@
 import React, { useMemo, useState } from 'react';
+import Button from '@atlaskit/button/new';
+import Lozenge from '@atlaskit/lozenge';
+import ModalDialog, {
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
+} from '@atlaskit/modal-dialog';
+import SectionMessage from '@atlaskit/section-message';
+import TextArea from '@atlaskit/textarea';
+import Textfield from '@atlaskit/textfield';
+import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
 import {
   SHARED_STYLES,
-  THEME,
   type UiActor,
   type UiApproverProfile,
   type UiGraphData,
@@ -77,8 +89,7 @@ export function NewDecisionModal({
 
   const ownerAccountId = ownerProfiles[0]?.accountId ?? actor.accountId ?? '';
   const excludedIds = useMemo(
-    () =>
-      [...new Set([ownerAccountId, actor.accountId ?? ''].filter(Boolean))],
+    () => [...new Set([ownerAccountId, actor.accountId ?? ''].filter(Boolean))],
     [ownerAccountId, actor.accountId],
   );
 
@@ -137,13 +148,8 @@ export function NewDecisionModal({
     ]);
   };
 
-  const updateConstraint = (
-    index: number,
-    patch: Partial<ConstraintDraft>,
-  ) => {
-    setConstraints((prev) =>
-      prev.map((c, idx) => (idx === index ? { ...c, ...patch } : c)),
-    );
+  const updateConstraint = (index: number, patch: Partial<ConstraintDraft>) => {
+    setConstraints((prev) => prev.map((c, idx) => (idx === index ? { ...c, ...patch } : c)));
   };
 
   const removeConstraint = (index: number) => {
@@ -151,7 +157,7 @@ export function NewDecisionModal({
     setConstraints((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const validateAll = (): boolean => {
+  const validateAll = (): Record<string, string> => {
     const nextErrors: Record<string, string> = {};
     if (title.trim().length < 3 || title.trim().length > 120) {
       nextErrors['title'] = 'Title must be between 3 and 120 characters.';
@@ -187,22 +193,26 @@ export function NewDecisionModal({
 
     if (approverProfiles.length === 0) {
       nextErrors['approvers'] = 'Select at least one required approver via the Jira user picker.';
-    } else if (
-      approverProfiles.every((a) => excludedIds.includes(a.accountId))
-    ) {
+    } else if (approverProfiles.every((a) => excludedIds.includes(a.accountId))) {
       nextErrors['approvers'] =
         'Self-approval is prohibited: choose at least one approver other than the owner/proposer.';
     }
 
     setErrors(nextErrors);
-    return Object.keys(nextErrors).length === 0;
+    return nextErrors;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitProposal = async () => {
     if (submitting) return;
-    if (!validateAll()) {
-      if (errors['title'] || errors['statement'] || errors['domain'] || errors['owner'] || errors['scope']) {
+    const nextErrors = validateAll();
+    if (Object.keys(nextErrors).length > 0) {
+      if (
+        nextErrors['title'] ||
+        nextErrors['statement'] ||
+        nextErrors['domain'] ||
+        nextErrors['owner'] ||
+        nextErrors['scope']
+      ) {
         setStep(1);
       }
       return;
@@ -253,563 +263,498 @@ export function NewDecisionModal({
     }
   };
 
+  const fieldLabelStyle: React.CSSProperties = {
+    fontSize: '12px',
+    fontWeight: 600,
+    color: token('color.text.subtle'),
+  };
+
+  const errorTextStyle: React.CSSProperties = {
+    fontSize: '12px',
+    color: token('color.text.danger'),
+  };
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="New Architectural Decision"
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(4, 6, 12, 0.78)',
-        backdropFilter: 'blur(6px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-        zIndex: 1000,
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: THEME.bgSurface,
-          border: `1px solid ${THEME.borderStrong}`,
-          borderRadius: '14px',
-          width: '100%',
-          maxWidth: '760px',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            padding: '16px 22px',
-            borderBottom: `1px solid ${THEME.border}`,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <div>
-            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: THEME.textPrimary }}>
-              New Architectural Decision Proposal
-            </h3>
-            <p style={{ margin: '4px 0 0', fontSize: '12px', color: THEME.textSecondary }}>
-              Evaluated by Gate B (@adrkit/evaluator Pass 0). Proposals enter In Review and activate only after authorized approval.
-            </p>
+    <ModalTransition>
+      <ModalDialog width="large" onClose={onClose} label="Create decision">
+        <ModalHeader hasCloseButton closeButtonLabel="Close create decision dialog">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <ModalTitle>Create decision</ModalTitle>
+            <span style={{ fontSize: '12px', color: token('color.text.subtle') }}>
+              Proposals enter Waiting for approval and take effect only after required approvers sign off.
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            style={{
-              background: 'none',
-              border: 'none',
-              color: THEME.textSecondary,
-              fontSize: '20px',
-              cursor: 'pointer',
-            }}
-          >
-            ×
-          </button>
-        </div>
+        </ModalHeader>
 
-        {/* Section stepper */}
-        <div
-          style={{
-            display: 'flex',
-            gap: '8px',
-            padding: '12px 22px',
-            background: THEME.bgRail,
-            borderBottom: `1px solid ${THEME.border}`,
-          }}
-        >
-          {[
-            { num: 1 as const, label: '1. Context & Scope' },
-            { num: 2 as const, label: '2. Policy Constraints' },
-            { num: 3 as const, label: '3. Governance & Approvers' },
-          ].map((s) => (
-            <button
-              key={s.num}
-              type="button"
-              onClick={() => setStep(s.num)}
-              style={{
-                flex: 1,
-                padding: '7px 10px',
-                borderRadius: '7px',
-                border: `1px solid ${step === s.num ? THEME.borderAccent : THEME.border}`,
-                background: step === s.num ? THEME.accentSoft : 'transparent',
-                color: step === s.num ? THEME.accentText : THEME.textSecondary,
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-
-        <form
-          onSubmit={handleSubmit}
-          style={{ padding: '20px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}
-        >
-          {errors['submit'] && <div style={SHARED_STYLES['errorBanner']}>{errors['submit']}</div>}
-          {Object.keys(errors).some((k) => k !== 'submit') && (
-            <div style={SHARED_STYLES['errorBanner']}>
-              Please resolve the highlighted validation errors before submitting.
-            </div>
-          )}
-
-          {step === 1 && (
-            <>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={SHARED_STYLES['label']}>
-                  Decision Title <span style={{ color: THEME.red }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g., Require PostgreSQL for payment ledger persistence"
-                  style={{ ...SHARED_STYLES['input'], borderColor: errors['title'] ? THEME.red : THEME.borderStrong }}
-                />
-                {errors['title'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['title']}</span>}
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={SHARED_STYLES['label']}>
-                  Decision Statement <span style={{ color: THEME.red }}>*</span>
-                </label>
-                <textarea
-                  rows={3}
-                  value={statement}
-                  onChange={(e) => setStatement(e.target.value)}
-                  placeholder="State the binding engineering rule clearly (minimum 10 characters)..."
-                  style={{
-                    ...SHARED_STYLES['input'],
-                    resize: 'vertical',
-                    fontFamily: 'inherit',
-                    borderColor: errors['statement'] ? THEME.red : THEME.borderStrong,
-                  }}
-                />
-                {errors['statement'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['statement']}</span>}
-              </div>
-
-              <div className="ad-responsive-equal-2col">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={SHARED_STYLES['label']}>
-                    Domain <span style={{ color: THEME.red }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={domain}
-                    onChange={(e) => setDomain(e.target.value)}
-                    placeholder="payments, auth, platform"
-                    style={{ ...SHARED_STYLES['input'], borderColor: errors['domain'] ? THEME.red : THEME.borderStrong }}
-                  />
-                  {errors['domain'] && <span style={{ fontSize: '12px', color: '#FCA5A5' }}>{errors['domain']}</span>}
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={SHARED_STYLES['label']}>Rationale (Optional)</label>
-                  <input
-                    type="text"
-                    value={rationale}
-                    onChange={(e) => setRationale(e.target.value)}
-                    placeholder="Why this decision is needed..."
-                    style={SHARED_STYLES['input']}
-                  />
-                </div>
-              </div>
-
-              <JiraUserPicker
-                label="Decision Owner"
-                description="Accountable Jira principal for this decision (cannot self-approve)."
-                mode="single"
-                selected={ownerProfiles}
-                onChange={setOwnerProfiles}
-                error={errors['owner']}
-                placeholder="Search Jira user for owner..."
-              />
-
-              {/* Affected services */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={SHARED_STYLES['label']}>Affected Services</label>
-                <span style={{ fontSize: '11px', color: THEME.textMuted }}>
-                  Services linked in the relationship graph (enables direct & transitive Gate A impact).
-                </span>
-                {knownServices.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {knownServices.map((svc) => {
-                      const active = affectedServices.includes(svc);
-                      return (
-                        <button
-                          key={svc}
-                          type="button"
-                          onClick={() =>
-                            active
-                              ? setAffectedServices((p) => p.filter((x) => x !== svc))
-                              : addService(svc)
-                          }
-                          style={{
-                            padding: '3px 9px',
-                            borderRadius: '999px',
-                            border: `1px solid ${active ? THEME.borderAccent : THEME.border}`,
-                            background: active ? THEME.accentSoft : THEME.bgInput,
-                            color: active ? '#E0E7FF' : THEME.textSecondary,
-                            fontSize: '11px',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {active ? '✓ ' : '+ '}
-                          {svc}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    type="text"
-                    value={serviceInput}
-                    onChange={(e) => setServiceInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addService(serviceInput);
-                      }
-                    }}
-                    placeholder="Add custom service name (e.g., billing-api)..."
-                    style={SHARED_STYLES['input']}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => addService(serviceInput)}
-                    style={SHARED_STYLES['btnSecondary']}
-                  >
-                    Add
-                  </button>
-                </div>
-                {affectedServices.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {affectedServices.map((svc) => (
-                      <span key={svc} style={{ ...SHARED_STYLES['badge'], background: THEME.cyanSoft, color: THEME.cyanText }}>
-                        {svc}
-                        <button
-                          type="button"
-                          onClick={() => setAffectedServices((p) => p.filter((x) => x !== svc))}
-                          style={{ background: 'none', border: 'none', color: THEME.cyanText, cursor: 'pointer', padding: 0 }}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {errors['services'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['services']}</span>}
-              </div>
-
-              {/* Affected file paths */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={SHARED_STYLES['label']}>Affected File Paths (Globs)</label>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    type="text"
-                    value={pathInput}
-                    onChange={(e) => setPathInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addPath(pathInput);
-                      }
-                    }}
-                    placeholder="e.g., services/auth/** or packages/billing/**"
-                    style={SHARED_STYLES['input']}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => addPath(pathInput)}
-                    style={SHARED_STYLES['btnSecondary']}
-                  >
-                    Add Path
-                  </button>
-                </div>
-                {affectedPaths.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {affectedPaths.map((p) => (
-                      <span key={p} style={{ ...SHARED_STYLES['code'], display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        {p}
-                        <button
-                          type="button"
-                          onClick={() => setAffectedPaths((prev) => prev.filter((x) => x !== p))}
-                          style={{ background: 'none', border: 'none', color: THEME.accentText, cursor: 'pointer', padding: 0 }}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {errors['paths'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['paths']}</span>}
-                {errors['scope'] && <span style={{ fontSize: '12px', color: THEME.redText }}>{errors['scope']}</span>}
-              </div>
-            </>
-          )}
-
-          {step === 2 && (
-            <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: THEME.textPrimary }}>
-                    Machine-Evaluated Constraints ({constraints.length})
-                  </div>
-                  <div style={{ fontSize: '12px', color: THEME.textSecondary }}>
-                    Gate A evaluates these constraints deterministically against Jira tickets and diffs.
-                  </div>
-                </div>
-                <button type="button" onClick={addConstraint} style={SHARED_STYLES['btnSecondary']}>
-                  + Add Constraint
-                </button>
-              </div>
-
-              {constraints.map((c, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    ...SHARED_STYLES['cardElevated'],
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                    borderColor: errors[`constraint_${idx}`] ? THEME.red : THEME.borderStrong,
-                  }}
+        <ModalBody>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: token('space.200', '16px') }}>
+            {/* Section stepper */}
+            <div style={{ display: 'flex', gap: token('space.100', '8px'), flexWrap: 'wrap' }}>
+              {[
+                { num: 1 as const, label: '1. Rule and scope' },
+                { num: 2 as const, label: '2. Checks' },
+                { num: 3 as const, label: '3. Approvals' },
+              ].map((s) => (
+                <Button
+                  key={s.num}
+                  appearance={step === s.num ? 'primary' : 'subtle'}
+                  onClick={() => setStep(s.num)}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={SHARED_STYLES['code']}>{c.id}</span>
-                    {constraints.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeConstraint(idx)}
-                        style={{ ...SHARED_STYLES['btnDanger'], padding: '4px 9px' }}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      <label style={SHARED_STYLES['label']}>Constraint Type</label>
-                      <select
-                        value={c.polarity}
-                        onChange={(e) =>
-                          updateConstraint(idx, {
-                            polarity: e.target.value as 'forbid' | 'require',
-                          })
-                        }
-                        style={SHARED_STYLES['select']}
-                      >
-                        <option value="forbid">FORBID (must not introduce)</option>
-                        <option value="require">REQUIRE (must use / keep)</option>
-                      </select>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      <label style={SHARED_STYLES['label']}>Target Kind</label>
-                      <select
-                        value={c.targetKind}
-                        onChange={(e) =>
-                          updateConstraint(idx, {
-                            targetKind: e.target.value as ConstraintDraft['targetKind'],
-                          })
-                        }
-                        style={SHARED_STYLES['select']}
-                      >
-                        <option value="technology">technology</option>
-                        <option value="package">package (npm / semver)</option>
-                        <option value="path">path (file glob)</option>
-                        <option value="practice">practice</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                    <label style={SHARED_STYLES['label']}>
-                      Match Terms (comma-separated) <span style={{ color: THEME.red }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={c.termsText}
-                      onChange={(e) => updateConstraint(idx, { termsText: e.target.value })}
-                      placeholder="e.g., memcached, pymemcache or jwt, jsonwebtoken"
-                      style={SHARED_STYLES['input']}
-                    />
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      <label style={SHARED_STYLES['label']}>Pattern (Optional glob or pkg@semver)</label>
-                      <input
-                        type="text"
-                        value={c.pattern}
-                        onChange={(e) => updateConstraint(idx, { pattern: e.target.value })}
-                        placeholder="Defaults to first match term"
-                        style={SHARED_STYLES['input']}
-                      />
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      <label style={SHARED_STYLES['label']}>Recommendation (Optional)</label>
-                      <input
-                        type="text"
-                        value={c.recommendation}
-                        onChange={(e) => updateConstraint(idx, { recommendation: e.target.value })}
-                        placeholder="Approved alternative guidance..."
-                        style={SHARED_STYLES['input']}
-                      />
-                    </div>
-                  </div>
-
-                  {errors[`constraint_${idx}`] && (
-                    <span style={{ fontSize: '12px', color: THEME.redText }}>
-                      {errors[`constraint_${idx}`]}
-                    </span>
-                  )}
-                </div>
+                  {s.label}
+                </Button>
               ))}
-            </>
-          )}
+            </div>
 
-          {step === 3 && (
-            <>
-              <div className="ad-responsive-equal-2col">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={SHARED_STYLES['label']}>Reversibility</label>
-                  <select
-                    value={reversibility}
-                    onChange={(e) =>
-                      setReversibility(
-                        e.target.value as 'two-way-door' | 'one-way-door' | 'unknown',
-                      )
-                    }
-                    style={SHARED_STYLES['select']}
+            {errors['submit'] && (
+              <SectionMessage appearance="error">
+                <p>{errors['submit']}</p>
+              </SectionMessage>
+            )}
+            {Object.keys(errors).some((k) => k !== 'submit') && (
+              <SectionMessage appearance="error">
+                <p>Fix the highlighted fields below before submitting.</p>
+              </SectionMessage>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitProposal();
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: token('space.200', '16px') }}
+            >
+              {step === 1 && (
+                <>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <label htmlFor="nd-title" style={fieldLabelStyle}>
+                      Decision title *
+                    </label>
+                    <Textfield
+                      id="nd-title"
+                      value={title}
+                      onChange={(e) => setTitle((e.target as HTMLInputElement).value)}
+                      placeholder="e.g., Require PostgreSQL for payment ledger persistence"
+                      isInvalid={Boolean(errors['title'])}
+                    />
+                    {errors['title'] && <span style={errorTextStyle}>{errors['title']}</span>}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <label htmlFor="nd-statement" style={fieldLabelStyle}>
+                      Rule statement *
+                    </label>
+                    <TextArea
+                      id="nd-statement"
+                      minimumRows={3}
+                      value={statement}
+                      onChange={(e) => setStatement((e.target as HTMLTextAreaElement).value)}
+                      placeholder="State the rule clearly (minimum 10 characters)..."
+                      isInvalid={Boolean(errors['statement'])}
+                    />
+                    {errors['statement'] && <span style={errorTextStyle}>{errors['statement']}</span>}
+                  </div>
+
+                  <div className="ad-responsive-equal-2col">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <label htmlFor="nd-domain" style={fieldLabelStyle}>
+                        Domain *
+                      </label>
+                      <Textfield
+                        id="nd-domain"
+                        value={domain}
+                        onChange={(e) => setDomain((e.target as HTMLInputElement).value)}
+                        placeholder="payments, auth, platform"
+                        isInvalid={Boolean(errors['domain'])}
+                      />
+                      {errors['domain'] && <span style={errorTextStyle}>{errors['domain']}</span>}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <label htmlFor="nd-rationale" style={fieldLabelStyle}>
+                        Why this decision is needed (optional)
+                      </label>
+                      <Textfield
+                        id="nd-rationale"
+                        value={rationale}
+                        onChange={(e) => setRationale((e.target as HTMLInputElement).value)}
+                        placeholder="Short reason for this rule..."
+                      />
+                    </div>
+                  </div>
+
+                  <JiraUserPicker
+                    label="Decision owner"
+                    description="Accountable Jira user for this rule (cannot approve their own decision)."
+                    mode="single"
+                    selected={ownerProfiles}
+                    onChange={setOwnerProfiles}
+                    error={errors['owner']}
+                    placeholder="Search Jira user for owner..."
+                  />
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <label htmlFor="nd-service" style={fieldLabelStyle}>
+                      Applies to services
+                    </label>
+                    <span style={{ fontSize: '12px', color: token('color.text.subtlest') }}>
+                      Changes to these services, or services that depend on them, will be checked against this rule.
+                    </span>
+                    {knownServices.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {knownServices.map((svc) => {
+                          const active = affectedServices.includes(svc);
+                          return (
+                            <Button
+                              key={svc}
+                              appearance={active ? 'primary' : 'subtle'}
+                              spacing="compact"
+                              onClick={() =>
+                                active
+                                  ? setAffectedServices((p) => p.filter((x) => x !== svc))
+                                  : addService(svc)
+                              }
+                            >
+                              {active ? `Selected: ${svc}` : `+ ${svc}`}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <div style={{ flex: 1 }}>
+                        <Textfield
+                          id="nd-service"
+                          value={serviceInput}
+                          onChange={(e) => setServiceInput((e.target as HTMLInputElement).value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              addService(serviceInput);
+                            }
+                          }}
+                          placeholder="Add service name (e.g., billing-api)..."
+                        />
+                      </div>
+                      <Button appearance="default" onClick={() => addService(serviceInput)}>
+                        Add service
+                      </Button>
+                    </div>
+                    {affectedServices.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {affectedServices.map((svc) => (
+                          <span key={svc} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <Lozenge appearance="inprogress">{svc}</Lozenge>
+                            <Button
+                              appearance="subtle"
+                              spacing="compact"
+                              aria-label={`Remove service ${svc}`}
+                              onClick={() => setAffectedServices((p) => p.filter((x) => x !== svc))}
+                            >
+                              ×
+                            </Button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {errors['services'] && <span style={errorTextStyle}>{errors['services']}</span>}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <label htmlFor="nd-path" style={fieldLabelStyle}>
+                      Applies to file paths
+                    </label>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <div style={{ flex: 1 }}>
+                        <Textfield
+                          id="nd-path"
+                          value={pathInput}
+                          onChange={(e) => setPathInput((e.target as HTMLInputElement).value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              addPath(pathInput);
+                            }
+                          }}
+                          placeholder="e.g., services/payments/** or packages/billing/**"
+                        />
+                      </div>
+                      <Button appearance="default" onClick={() => addPath(pathInput)}>
+                        Add path
+                      </Button>
+                    </div>
+                    {affectedPaths.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {affectedPaths.map((p) => (
+                          <span key={p} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <code style={SHARED_STYLES['code']}>{p}</code>
+                            <Button
+                              appearance="subtle"
+                              spacing="compact"
+                              aria-label={`Remove path ${p}`}
+                              onClick={() => setAffectedPaths((prev) => prev.filter((x) => x !== p))}
+                            >
+                              ×
+                            </Button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {errors['paths'] && <span style={errorTextStyle}>{errors['paths']}</span>}
+                    {errors['scope'] && <span style={errorTextStyle}>{errors['scope']}</span>}
+                  </div>
+                </>
+              )}
+
+              {step === 2 && (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <div>
+                      <div style={{ fontSize: '14px', fontWeight: 600, color: token('color.text') }}>
+                        Checks ({constraints.length})
+                      </div>
+                      <div style={{ fontSize: '12px', color: token('color.text.subtle') }}>
+                        What Archon-Deciso looks for in Jira issues and pull request diffs.
+                      </div>
+                    </div>
+                    <Button appearance="default" onClick={addConstraint}>
+                      Add check
+                    </Button>
+                  </div>
+
+                  {constraints.map((c, idx) => (
+                    <div
+                      key={c.id}
+                      style={{
+                        border: `1px solid ${errors[`constraint_${idx}`] ? token('color.border.danger') : token('color.border')}`,
+                        borderRadius: token('radius.small', '4px'),
+                        padding: token('space.150', '12px'),
+                        background: token('elevation.surface.sunken'),
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: token('space.150', '12px'),
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <code style={SHARED_STYLES['code']}>{c.id}</code>
+                        {constraints.length > 1 && (
+                          <Button appearance="danger" spacing="compact" onClick={() => removeConstraint(idx)}>
+                            Remove
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="ad-responsive-equal-2col">
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                          <label htmlFor={`nd-polarity-${idx}`} style={fieldLabelStyle}>
+                            Rule type
+                          </label>
+                          <select
+                            id={`nd-polarity-${idx}`}
+                            value={c.polarity}
+                            onChange={(e) =>
+                              updateConstraint(idx, {
+                                polarity: e.target.value as 'forbid' | 'require',
+                              })
+                            }
+                            style={SHARED_STYLES['select']}
+                          >
+                            <option value="forbid">Must not use (Forbid)</option>
+                            <option value="require">Must use (Require)</option>
+                          </select>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                          <label htmlFor={`nd-target-${idx}`} style={fieldLabelStyle}>
+                            What to check
+                          </label>
+                          <select
+                            id={`nd-target-${idx}`}
+                            value={c.targetKind}
+                            onChange={(e) =>
+                              updateConstraint(idx, {
+                                targetKind: e.target.value as ConstraintDraft['targetKind'],
+                              })
+                            }
+                            style={SHARED_STYLES['select']}
+                          >
+                            <option value="technology">Technology</option>
+                            <option value="package">Package (npm / semver)</option>
+                            <option value="path">File path</option>
+                            <option value="practice">Engineering practice</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                        <label htmlFor={`nd-terms-${idx}`} style={fieldLabelStyle}>
+                          Terms to match (comma-separated) *
+                        </label>
+                        <Textfield
+                          id={`nd-terms-${idx}`}
+                          value={c.termsText}
+                          onChange={(e) =>
+                            updateConstraint(idx, { termsText: (e.target as HTMLInputElement).value })
+                          }
+                          placeholder="e.g., redis, ioredis or jwt, jsonwebtoken"
+                        />
+                      </div>
+
+                      <div className="ad-responsive-equal-2col">
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                          <label htmlFor={`nd-pattern-${idx}`} style={fieldLabelStyle}>
+                            Pattern (optional glob or package version)
+                          </label>
+                          <Textfield
+                            id={`nd-pattern-${idx}`}
+                            value={c.pattern}
+                            onChange={(e) =>
+                              updateConstraint(idx, { pattern: (e.target as HTMLInputElement).value })
+                            }
+                            placeholder="Defaults to first match term"
+                          />
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                          <label htmlFor={`nd-rec-${idx}`} style={fieldLabelStyle}>
+                            Suggested alternative (optional)
+                          </label>
+                          <Textfield
+                            id={`nd-rec-${idx}`}
+                            value={c.recommendation}
+                            onChange={(e) =>
+                              updateConstraint(idx, {
+                                recommendation: (e.target as HTMLInputElement).value,
+                              })
+                            }
+                            placeholder="e.g., Use PostgreSQL instead"
+                          />
+                        </div>
+                      </div>
+
+                      {errors[`constraint_${idx}`] && (
+                        <span style={errorTextStyle}>{errors[`constraint_${idx}`]}</span>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
+
+              {step === 3 && (
+                <>
+                  <div className="ad-responsive-equal-2col">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <label htmlFor="nd-reversibility" style={fieldLabelStyle}>
+                        How easy to undo
+                      </label>
+                      <select
+                        id="nd-reversibility"
+                        value={reversibility}
+                        onChange={(e) =>
+                          setReversibility(
+                            e.target.value as 'two-way-door' | 'one-way-door' | 'unknown',
+                          )
+                        }
+                        style={SHARED_STYLES['select']}
+                      >
+                        <option value="one-way-door">Hard to undo</option>
+                        <option value="two-way-door">Easy to undo</option>
+                        <option value="unknown">Not sure yet</option>
+                      </select>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <label htmlFor="nd-scope" style={fieldLabelStyle}>
+                        Impact scope
+                      </label>
+                      <select
+                        id="nd-scope"
+                        value={blastRadius}
+                        onChange={(e) =>
+                          setBlastRadius(
+                            e.target.value as 'component' | 'team' | 'cross-team' | 'org',
+                          )
+                        }
+                        style={SHARED_STYLES['select']}
+                      >
+                        <option value="component">One service</option>
+                        <option value="team">One team</option>
+                        <option value="cross-team">Across teams</option>
+                        <option value="org">Whole organisation</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <JiraUserPicker
+                    label="Required approvers"
+                    description="Pick Jira users who must approve this decision. The owner and proposer cannot approve their own proposal."
+                    mode="multiple"
+                    selected={approverProfiles}
+                    onChange={setApproverProfiles}
+                    excludedAccountIds={excludedIds}
+                    excludedReason="Owner or proposer cannot approve their own decision"
+                    error={errors['approvers']}
+                    placeholder="Search Jira users to add as approvers..."
+                  />
+
+                  <div
+                    style={{
+                      border: `1px solid ${token('color.border')}`,
+                      borderRadius: token('radius.small', '4px'),
+                      padding: token('space.150', '12px'),
+                      background: token('elevation.surface.sunken'),
+                      fontSize: '12px',
+                      color: token('color.text.subtle'),
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
+                    }}
                   >
-                    <option value="one-way-door">One-way door (high migration cost)</option>
-                    <option value="two-way-door">Two-way door (easily reversible)</option>
-                    <option value="unknown">Unknown</option>
-                  </select>
-                </div>
+                    <div style={{ fontWeight: 600, color: token('color.text') }}>Summary</div>
+                    <div>
+                      <strong>Title:</strong> {title || '—'} · <strong>Domain:</strong> {domain || '—'}
+                    </div>
+                    <div>
+                      <strong>Applies to:</strong>{' '}
+                      {[...affectedServices, ...affectedPaths].join(', ') || 'None specified'}
+                    </div>
+                    <div>
+                      <strong>Checks:</strong> {constraints.length} · <strong>Approvers:</strong>{' '}
+                      {approverProfiles.map((a) => a.displayName).join(', ') || 'None selected'}
+                    </div>
+                  </div>
+                </>
+              )}
+            </form>
+          </div>
+        </ModalBody>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={SHARED_STYLES['label']}>Blast Radius</label>
-                  <select
-                    value={blastRadius}
-                    onChange={(e) =>
-                      setBlastRadius(
-                        e.target.value as 'component' | 'team' | 'cross-team' | 'org',
-                      )
-                    }
-                    style={SHARED_STYLES['select']}
-                  >
-                    <option value="component">Component</option>
-                    <option value="team">Team</option>
-                    <option value="cross-team">Cross-Team</option>
-                    <option value="org">Organization</option>
-                  </select>
-                </div>
-              </div>
-
-              <JiraUserPicker
-                label="Required Approvers"
-                description="Select real Jira users authorized to approve this decision. Owner and current proposer are blocked from self-approval."
-                mode="multiple"
-                selected={approverProfiles}
-                onChange={setApproverProfiles}
-                excludedAccountIds={excludedIds}
-                excludedReason="Owner/proposer cannot approve own decision"
-                error={errors['approvers']}
-                placeholder="Search Jira users to add as approvers..."
-              />
-
-              <div
-                style={{
-                  ...SHARED_STYLES['cardElevated'],
-                  fontSize: '12px',
-                  color: THEME.textSecondary,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                }}
-              >
-                <div style={{ fontWeight: 600, color: THEME.textPrimary }}>Proposal Summary</div>
-                <div>
-                  <strong>Title:</strong> {title || '—'} · <strong>Domain:</strong> {domain || '—'}
-                </div>
-                <div>
-                  <strong>Scope:</strong>{' '}
-                  {[...affectedServices, ...affectedPaths].join(', ') || 'None specified'}
-                </div>
-                <div>
-                  <strong>Constraints:</strong> {constraints.length} rule(s) ·{' '}
-                  <strong>Approvers:</strong>{' '}
-                  {approverProfiles.map((a) => a.displayName).join(', ') || 'None selected'}
-                </div>
-              </div>
-            </>
-          )}
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingTop: '12px',
-              borderTop: `1px solid ${THEME.border}`,
-            }}
-          >
+        <ModalFooter>
+          <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: '8px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', gap: '8px' }}>
               {step > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
-                  style={SHARED_STYLES['btnSecondary']}
-                >
+                <Button appearance="subtle" onClick={() => setStep((s) => (s === 3 ? 2 : 1))}>
                   Back
-                </button>
+                </Button>
               )}
               {step < 3 && (
-                <button
-                  type="button"
-                  onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
-                  style={SHARED_STYLES['btnSecondary']}
-                >
-                  Next Section →
-                </button>
+                <Button appearance="subtle" onClick={() => setStep((s) => (s === 1 ? 2 : 3))}>
+                  Next step
+                </Button>
               )}
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={onClose}
-                style={SHARED_STYLES['btnSecondary']}
-                disabled={submitting}
-              >
+              <Button appearance="subtle" onClick={onClose} isDisabled={submitting}>
                 Cancel
-              </button>
-              <button
-                type="submit"
-                style={SHARED_STYLES['btnPrimary']}
-                disabled={submitting}
+              </Button>
+              <Button
+                appearance="primary"
+                onClick={() => void submitProposal()}
+                isDisabled={submitting}
               >
-                {submitting ? 'Submitting to Gate B...' : 'Submit Decision Proposal'}
-              </button>
+                {submitting ? 'Submitting...' : 'Submit proposal'}
+              </Button>
             </div>
           </div>
-        </form>
-      </div>
-    </div>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalTransition>
   );
 }

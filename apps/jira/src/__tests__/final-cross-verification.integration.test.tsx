@@ -526,11 +526,11 @@ describe('Final Cross-Verification: Connected Scenarios, Decisions History & Def
       </ThemeProvider>,
     );
 
-    // Defect A: Clicking "Open Approval Center" from LandingPage renders real Approval Center (not blank)
+    // Navigating to native Approvals tab renders Approval Center and invokes approveDecision
     await waitFor(() => {
-      expect(screen.getByText(/Open Approval Center/i)).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Approvals/i })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText(/Open Approval Center/i));
+    fireEvent.click(screen.getByRole('tab', { name: /Approvals/i }));
     await waitFor(() => {
       expect(screen.getByText(/Approval Center \(1 decisions/i)).toBeInTheDocument();
       expect(screen.getByText('Real Connected Proposal')).toBeInTheDocument();
@@ -542,22 +542,16 @@ describe('Final Cross-Verification: Connected Scenarios, Decisions History & Def
       expect(bridgeState.invoke).toHaveBeenCalledWith('approveDecision', { decisionId: 'DEC-010' });
     });
 
-    // Defect B: Collapsing sidebar hides text labels while keeping accessible icon buttons in the nav rail
-    const collapseBtn = screen.getByRole('button', { name: 'Collapse sidebar' });
-    fireEvent.click(collapseBtn);
-    const expandBtn = screen.getByRole('button', { name: 'Expand sidebar' });
-    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
-    const navRail = screen.getByRole('complementary', { name: 'Primary navigation' });
-    expect(navRail.className).toContain('collapsed');
-    expect(within(navRail).getByRole('button', { name: 'Rovo Intelligence' })).toBeInTheDocument();
-    expect(within(navRail).getByRole('button', { name: 'Approval Center' })).toBeInTheDocument();
-
-    // Defect C: RovoIntelligenceCenter reloads investigations when switching Connected <-> Demo Sandbox
-    fireEvent.click(within(navRail).getByRole('button', { name: 'Rovo Intelligence' }));
+    // Ask tab reloads investigations when switching Connected <-> Sample via More menu
+    fireEvent.click(screen.getByRole('tab', { name: 'Ask' }));
     await waitFor(() => {
       expect(screen.getAllByText('Connected Security Investigation').length).toBeGreaterThan(0);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Demo Sandbox' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    await waitFor(() => {
+      expect(screen.getByText('Try with sample data')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Try with sample data'));
     await waitFor(() => {
       expect(screen.getAllByText('[SAMPLE] Demo Investigation Thread').length).toBeGreaterThan(0);
     });
