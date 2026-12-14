@@ -173,7 +173,14 @@ describe('Bitbucket Forge App — Advisory Pull Request Checks (Phase 2)', () =>
     actor: { accountId: 'acc-dev' },
   };
 
-  it('flags PR adding ioredis to payment-processing-service with DEC-002 and posts non-blocking advisory comment', async () => {
+  it('flags PR adding ioredis to payment-processing-service via signed workspace KVS snapshot and posts non-blocking advisory comment', async () => {
+    const store = new GovernanceEngineStore();
+    store.loadSampleData('system:test-seed', '2026-12-01T00:00:00Z');
+    mockKvs.set(
+      'governance:snapshot',
+      exportGovernanceSnapshotBundle(store, 'acc-admin', '2026-12-13T12:00:00Z'),
+    );
+
     const res = await prEventTrigger(baseEvent);
     expect(res.processed).toBe(true);
     expect(res.verdict).toBe('CONFIRMED_VIOLATION');
@@ -200,6 +207,13 @@ describe('Bitbucket Forge App — Advisory Pull Request Checks (Phase 2)', () =>
   });
 
   it('updates existing advisory comment on PR update instead of duplicating, and ignores selfGenerated events', async () => {
+    const store = new GovernanceEngineStore();
+    store.loadSampleData('system:test-seed', '2026-12-01T00:00:00Z');
+    mockKvs.set(
+      'governance:snapshot',
+      exportGovernanceSnapshotBundle(store, 'acc-admin', '2026-12-13T12:00:00Z'),
+    );
+
     await prEventTrigger(baseEvent);
     const updated = await prEventTrigger({
       ...baseEvent,
@@ -298,6 +312,25 @@ describe('Bitbucket Forge App — Advisory Pull Request Checks (Phase 2)', () =>
     expect(triggerRes.processed).toBe(true);
     expect(triggerRes.analysisStatus).toBe('unavailable');
     expect(mockBitbucketState.comments[0]!.content.raw).toContain('ANALYSIS UNAVAILABLE');
+
+    const check = await advisoryMergeCheck({
+      workspace: { uuid: '{ws-1}' },
+      repository: { uuid: '{repo-1}', slug: 'payment-processing-service' },
+      pullrequest: { id: 101 },
+      trigger: { type: 'on-code-pushed' },
+    });
+    expect(check.success).toBe(true);
+    expect(check.analysisStatus).toBe('unavailable');
+    expect(check.message).toContain('ANALYSIS UNAVAILABLE');
+  });
+
+  it('never falls back silently to SAMPLE decisions when neither .archon-deciso/governance.json nor KVS snapshot exists', async () => {
+    const triggerRes = await prEventTrigger(baseEvent);
+    expect(triggerRes.processed).toBe(true);
+    expect(triggerRes.analysisStatus).toBe('unavailable');
+    expect(triggerRes.verdict).toBeUndefined();
+    expect(mockBitbucketState.comments[0]!.content.raw).toContain('ANALYSIS UNAVAILABLE');
+    expect(mockBitbucketState.comments[0]!.content.raw).not.toContain('DEC-002');
 
     const check = await advisoryMergeCheck({
       workspace: { uuid: '{ws-1}' },

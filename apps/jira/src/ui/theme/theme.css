@@ -301,3 +301,16 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Collapsible sidebar + mobile drawer */
+.ad-nav-rail { transition: width 0.18s ease; }
+.ad-drawer-toggle { display: none; }
+@media (min-width: 961px) {
+  .ad-nav-rail.collapsed { width: 68px; min-width: 68px; overflow: hidden; }
+  .ad-nav-rail.collapsed .ad-rail-footer { display: none; }
+}
+@media (max-width: 960px) {
+  .ad-drawer-toggle { display: inline-flex; }
+  .ad-nav-rail.collapsed { width: 100%; }
+  .ad-nav-rail.ad-mobile-drawer:not(.open) .ad-nav-list { display: none; }
+}

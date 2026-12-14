@@ -40,12 +40,23 @@ export function PullRequestAnalyzer({
 }: {
   readonly rovoEnabled: boolean | null;
 }) {
-  const { invoke } = useForge();
-  const [prId, setPrId] = useState('101');
-  const [repositorySlug, setRepositorySlug] = useState(IOREDIS_PRESET.repositorySlug);
-  const [title, setTitle] = useState(IOREDIS_PRESET.title);
-  const [description, setDescription] = useState(IOREDIS_PRESET.description);
-  const [unifiedDiff, setUnifiedDiff] = useState(IOREDIS_PRESET.unifiedDiff);
+  const { invoke, mode } = useForge();
+  const [prId, setPrId] = useState('');
+  const [repositorySlug, setRepositorySlug] = useState('');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [unifiedDiff, setUnifiedDiff] = useState('');
+
+  React.useEffect(() => {
+    if (mode === 'connected') {
+      setPrId('');
+      setRepositorySlug('');
+      setTitle('');
+      setDescription('');
+      setUnifiedDiff('');
+      setResult(null);
+    }
+  }, [mode]);
 
   const [running, setRunning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -170,19 +181,21 @@ export function PullRequestAnalyzer({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          <button
-            type="button"
-            onClick={() => {
-              setPrId(String(IOREDIS_PRESET.prId));
-              setRepositorySlug(IOREDIS_PRESET.repositorySlug);
-              setTitle(IOREDIS_PRESET.title);
-              setDescription(IOREDIS_PRESET.description);
-              setUnifiedDiff(IOREDIS_PRESET.unifiedDiff);
-            }}
-            style={SHARED_STYLES['btnSecondary']}
-          >
-            Load Preset: ioredis on payment-service
-          </button>
+          {mode === 'demo' && (
+            <button
+              type="button"
+              onClick={() => {
+                setPrId(String(IOREDIS_PRESET.prId));
+                setRepositorySlug(IOREDIS_PRESET.repositorySlug);
+                setTitle(IOREDIS_PRESET.title);
+                setDescription(IOREDIS_PRESET.description);
+                setUnifiedDiff(IOREDIS_PRESET.unifiedDiff);
+              }}
+              style={SHARED_STYLES['btnSecondary']}
+            >
+              Load [SAMPLE] ioredis fixture
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleExportSnapshot()}

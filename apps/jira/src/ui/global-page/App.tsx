@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { rovo } from '@forge/bridge';
 import { useForge } from '../../hooks/ForgeProvider';
 import { DecisionDetailModal } from '../components/DecisionDetailModal';
+import { ArchonLogo } from '../components/ArchonLogo';
 import { DecisionRegistry } from '../components/DecisionRegistry';
+import { DecisionsHistory } from '../components/DecisionsHistory';
+import { GateAEvaluatorView } from '../components/GateAEvaluatorView';
+import { JiraIntegrationView } from '../components/JiraIntegrationView';
 import { DriftDashboard } from '../components/DriftDashboard';
 import { ExceptionManager } from '../components/ExceptionManager';
 import { GraphVisualization } from '../components/GraphVisualization';
@@ -15,6 +19,7 @@ import { WhatIfSimulator } from '../components/WhatIfSimulator';
 import {
   SHARED_STYLES,
   THEME,
+  type AppTab,
   type UiActor,
   type UiAuditEntry,
   type UiDecision,
@@ -24,15 +29,7 @@ import {
 } from '../theme/styles';
 import { ThemeToggle } from '../theme/ThemeContext';
 
-export type NavTab =
-  | 'home'
-  | 'rovo'
-  | 'overview'
-  | 'graph'
-  | 'whatif'
-  | 'pr'
-  | 'registry'
-  | 'governance';
+export type NavTab = AppTab | 'overview';
 type GovernanceSubTab = 'exceptions' | 'drift';
 
 interface DashboardOverviewResponse {
@@ -58,8 +55,36 @@ interface DashboardOverviewResponse {
 }
 
 export function App() {
-  const { invoke, loading, error } = useForge();
+  const { invoke, loading, error, mode, setMode } = useForge();
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('archon-deciso-sidebar-collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [historyRefreshSignal, setHistoryRefreshSignal] = useState(0);
+  const [prefillPrompt, setPrefillPrompt] = useState<string | undefined>(undefined);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('archon-deciso-sidebar-collapsed', next ? '1' : '0');
+      } catch {
+        /* storage unavailable */
+      }
+      return next;
+    });
+  };
+
+  const navigate = (tab: NavTab, prompt?: string) => {
+    setPrefillPrompt(prompt);
+    setActiveTab(tab);
+    setDrawerOpen(false);
+  };
   const [govSubTab, setGovSubTab] = useState<GovernanceSubTab>('exceptions');
   const [rovoEnabled, setRovoEnabled] = useState<boolean | null>(null);
 
@@ -107,6 +132,7 @@ export function App() {
     } catch (err) {
       console.error('Failed to load Archon-Deciso dashboard:', err);
     }
+    setHistoryRefreshSignal((n) => n + 1);
   }, [invoke]);
 
   useEffect(() => {
@@ -115,7 +141,7 @@ export function App() {
       .isEnabled()
       .then((enabled) => setRovoEnabled(Boolean(enabled)))
       .catch(() => setRovoEnabled(false));
-  }, [loadDashboard]);
+  }, [loadDashboard, mode]);
 
   const pendingDecisionsCount = decisions.filter(
     (d) => d.status === 'In Review' || d.status === 'Proposed',
@@ -137,6 +163,9 @@ export function App() {
     { id: 'graph', label: 'Impact Cartographer', hint: `${graphData.nodes.length} nodes` },
     { id: 'whatif', label: 'What-If Studio', hint: 'Simulate flips' },
     { id: 'pr', label: 'PR Checks', hint: 'Bitbucket & diff gate' },
+    { id: 'gate-a', label: 'Gate A Evaluation', hint: 'Jira / change check' },
+    { id: 'jira', label: 'Jira Integration', hint: 'Projects & sync' },
+    { id: 'history', label: 'Decisions History', hint: 'Real decisions only' },
     {
       id: 'registry',
       label: 'Decision Registry',
@@ -154,7 +183,10 @@ export function App() {
   return (
     <div className="ad-app-shell">
       {/* Compact Left Navigation Rail (collapses cleanly on small screens) */}
-      <aside aria-label="Primary navigation" className="ad-nav-rail">
+      <aside
+        aria-label="Primary navigation"
+        className={`ad-nav-rail${collapsed ? ' collapsed' : ''} ad-mobile-drawer${drawerOpen ? ' open' : ''}`}
+      >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ padding: '0 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
             <button
@@ -171,30 +203,16 @@ export function App() {
                 cursor: 'pointer',
               }}
             >
-              <span
-                style={{
-                  width: '26px',
-                  height: '26px',
-                  borderRadius: '7px',
-                  background: 'linear-gradient(135deg, #6366F1 0%, #06B6D4 100%)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  color: '#FFFFFF',
-                }}
-              >
-                AD
-              </span>
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: 700, color: THEME.textPrimary }}>
-                  Archon-Deciso
-                </div>
-                <div style={{ fontSize: '11px', color: THEME.textMuted }}>
-                  Decision Intelligence
-                </div>
-              </div>
+              <ArchonLogo variant="symbol" size={28} showWordmark={!collapsed} />
+            </button>
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              style={SHARED_STYLES['btnSecondary']}
+            >
+              {collapsed ? '»' : '«'}
             </button>
           </div>
 
@@ -207,7 +225,7 @@ export function App() {
               justifyContent: 'center',
             }}
           >
-            + New Decision
+            {collapsed ? '+' : '+ New Decision'}
           </button>
 
           <nav className="ad-nav-list">
@@ -217,7 +235,9 @@ export function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => navigate(item.id)}
+                  title={item.label}
+                  aria-current={active ? 'page' : undefined}
                   style={{
                     textAlign: 'left',
                     padding: '9px 11px',
@@ -232,7 +252,7 @@ export function App() {
                     gap: '8px',
                   }}
                 >
-                  <div>
+                  <div style={collapsed ? { display: 'none' } : undefined}>
                     <div
                       style={{
                         fontSize: '13px',
@@ -308,6 +328,15 @@ export function App() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="ad-drawer-toggle"
+              aria-label="Open navigation menu"
+              onClick={() => setDrawerOpen((o) => !o)}
+              style={SHARED_STYLES['btnSecondary']}
+            >
+              ☰
+            </button>
             <span style={{ fontSize: '14px', fontWeight: 600, color: THEME.textPrimary }}>
               {navItems.find((n) => n.id === activeTab)?.label}
             </span>
@@ -330,6 +359,24 @@ export function App() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div role="group" aria-label="Data mode" style={{ display: 'flex', gap: '4px' }}>
+              <button
+                type="button"
+                aria-pressed={mode === 'connected'}
+                onClick={() => setMode('connected')}
+                style={mode === 'connected' ? SHARED_STYLES['btnPrimary'] : SHARED_STYLES['btnSecondary']}
+              >
+                Connected
+              </button>
+              <button
+                type="button"
+                aria-pressed={mode === 'demo'}
+                onClick={() => setMode('demo')}
+                style={mode === 'demo' ? SHARED_STYLES['btnPrimary'] : SHARED_STYLES['btnSecondary']}
+              >
+                Demo Sandbox
+              </button>
+            </div>
             <ThemeToggle />
             <button
               type="button"
@@ -343,6 +390,11 @@ export function App() {
         </header>
 
         <main className="ad-main-content">
+          {mode === 'demo' && (
+            <div role="alert" style={{ ...SHARED_STYLES['successBanner'], marginBottom: '16px', background: THEME.amberSoft, color: THEME.amberText }}>
+              Demo Sandbox: showing [SAMPLE] data stored separately from your organisation records.
+            </div>
+          )}
           {toast && (
             <div
               role="status"
@@ -374,17 +426,33 @@ export function App() {
           {activeTab === 'home' && (
             <LandingPage
               actor={actor}
+              mode={mode}
               rovoEnabled={rovoEnabled}
-              totalDecisions={decisions.length}
-              approvedDecisions={decisions.filter((d) => d.status === 'Approved').length}
-              pendingDecisions={pendingDecisionsCount}
-              graphNodesCount={graphData.nodes.length}
-              graphEdgesCount={graphData.edges.length}
-              driftCount={driftRecords.length}
-              onNavigate={(tab) => setActiveTab(tab)}
+              onNavigate={(tab, prompt) => navigate(tab, prompt)}
+              onOpenDecision={(id) => setModalDecisionId(id)}
               onOpenNewDecision={() => setShowNewModal(true)}
+              historyRefreshSignal={historyRefreshSignal}
             />
           )}
+
+          {activeTab === 'history' && (
+            <DecisionsHistory
+              onOpenDecision={(id) => setModalDecisionId(id)}
+              onProposeDecision={() => setShowNewModal(true)}
+              onOpenRovo={() => navigate('rovo')}
+              refreshSignal={historyRefreshSignal}
+            />
+          )}
+
+          {activeTab === 'gate-a' && (
+            <GateAEvaluatorView
+              graphData={graphData}
+              rovoEnabled={rovoEnabled}
+              onRefreshOverview={() => void loadDashboard()}
+            />
+          )}
+
+          {activeTab === 'jira' && <JiraIntegrationView onSynced={() => void loadDashboard()} />}
 
           {activeTab === 'rovo' && (
             <RovoIntelligenceCenter
@@ -394,7 +462,8 @@ export function App() {
               graphData={graphData}
               onOpenDecision={(id) => setModalDecisionId(id)}
               onOpenNewDecision={() => setShowNewModal(true)}
-              onNavigate={(tab) => setActiveTab(tab)}
+              onNavigate={(tab) => navigate(tab)}
+              initialPrompt={prefillPrompt}
             />
           )}
 
@@ -407,7 +476,7 @@ export function App() {
               ledger={ledger}
               domainCounts={domainCounts}
               onOpenDecision={(id) => setModalDecisionId(id)}
-              onNavigate={(tab) => setActiveTab(tab)}
+              onNavigate={(tab) => navigate(tab)}
             />
           )}
 

@@ -1259,6 +1259,15 @@ export class GovernanceEngineStore {
     readonly issueSubject?: ChangeSubject | undefined;
     readonly focusService?: string | undefined;
     readonly priorContext?: string | undefined;
+    readonly retrievedJiraIssues?: readonly ChangeSubject[] | undefined;
+    readonly priorTurns?:
+      | readonly {
+          readonly query: string;
+          readonly impactedServices?: readonly string[] | undefined;
+          readonly citedDecisionIds?: readonly string[] | undefined;
+          readonly intent?: string | undefined;
+        }[]
+      | undefined;
     readonly nowIso?: string | undefined;
   }): {
     readonly query: string;
@@ -1269,6 +1278,15 @@ export class GovernanceEngineStore {
       | 'change_impact'
       | 'service_governance'
       | 'decision_lookup';
+    readonly taskCategory:
+      | 'service-replacement'
+      | 'database-migration'
+      | 'authentication-redesign'
+      | 'api-contract-change'
+      | 'dependency-removal'
+      | 'infrastructure-migration'
+      | 'cross-team-change'
+      | 'general';
     readonly abstained: boolean;
     readonly headline: string;
     readonly answerBlocks: readonly {
@@ -1287,6 +1305,8 @@ export class GovernanceEngineStore {
     }[];
     readonly graphPaths: readonly GraphPath[];
     readonly impactedServices: readonly string[];
+    readonly inboundDependents: readonly string[];
+    readonly outboundDependencies: readonly string[];
     readonly preflightEvaluation?: GateAEvaluationResult | undefined;
     readonly whatIfSimulation?: WhatIfSimulationResult | undefined;
     readonly pendingApprovals: {
@@ -1307,15 +1327,72 @@ export class GovernanceEngineStore {
         readonly userCanApprove: boolean;
       }[];
     };
+    readonly epistemicBreakdown: {
+      readonly verifiedFacts: readonly string[];
+      readonly persistedDecisions: readonly {
+        readonly id: string;
+        readonly title: string;
+        readonly status: DecisionStatus;
+        readonly isSample: boolean;
+      }[];
+      readonly deterministicEvaluation?:
+        | {
+            readonly overallVerdict: string;
+            readonly effectiveVerdict: string;
+            readonly confidence: string;
+            readonly findingsCount: number;
+          }
+        | undefined;
+      readonly hypotheticalOutcome?: string | undefined;
+      readonly approvalRequirements: readonly {
+        readonly decisionId: string;
+        readonly tier: string;
+        readonly quorum: number;
+        readonly owner: string;
+        readonly approvers: readonly string[];
+      }[];
+      readonly missingEvidence: readonly string[];
+    };
     readonly rovoPrompt: string;
   } {
     const nowIso = input.nowIso ?? new Date().toISOString();
     const rawQuery = input.query.trim();
     const focusService = input.focusService?.trim();
-    const priorContext = input.priorContext?.trim();
+    const priorTurnsText = (input.priorTurns ?? [])
+      .slice(-4)
+      .map((t) => `${t.query} ${(t.impactedServices ?? []).join(' ')} ${(t.citedDecisionIds ?? []).join(' ')}`)
+      .join(' ');
+    const priorContext = [input.priorContext?.trim(), priorTurnsText.trim()]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
     const lower = rawQuery.toLowerCase();
     const combinedContext = [rawQuery, focusService, priorContext].filter(Boolean).join(' ');
     const combinedLower = combinedContext.toLowerCase();
+
+    const taskCategory:
+      | 'service-replacement'
+      | 'database-migration'
+      | 'authentication-redesign'
+      | 'api-contract-change'
+      | 'dependency-removal'
+      | 'infrastructure-migration'
+      | 'cross-team-change'
+      | 'general' = /\b(remove|decommission|drop|eliminate)\b/i.test(lower)
+      ? 'dependency-removal'
+      : /\b(auth|authentication|authorization|oauth|oidc|jwt|sso|rbac)\b/i.test(lower)
+        ? 'authentication-redesign'
+        : /\b(database|postgres|postgresql|mysql|mongodb|dynamo|sql|migration|schema)\b/i.test(lower)
+          ? 'database-migration'
+          : /\b(api|contract|endpoint|graphql|grpc|rest|webhook|openapi)\b/i.test(lower)
+            ? 'api-contract-change'
+            : /\b(kubernetes|k8s|kafka|redis|sqs|infrastructure|cloud|queue|cache|terraform)\b/i.test(lower)
+              ? 'infrastructure-migration'
+              : /\b(replace|replacing|rewrite|swap)\b/i.test(lower)
+                ? 'service-replacement'
+                : /\b(cross-team|multiple teams|org-wide|approval|approver)\b/i.test(lower)
+                  ? 'cross-team-change'
+                  : 'general';
 
     const decisions = this.listDecisions();
     const rawBm25Hits = searchDecisionsBM25(
@@ -1335,14 +1412,23 @@ export class GovernanceEngineStore {
           return terms.some((t) => t.length >= 3 && textLower.includes(t));
         });
 
-    // Match services / components mentioned in query, falling back to focusService/priorContext when follow-up omits entity
+    // Match services / components mentioned in query, falling back to focusService/priorTurns/priorContext
     const directMatchedNodes = matchNonDecisionNodes(lower);
+    const priorServiceNames = (input.priorTurns ?? []).flatMap((t) => t.impactedServices ?? []);
+    const priorMatchedNodes =
+      directMatchedNodes.length === 0 && priorServiceNames.length > 0
+        ? this.graph
+            .listNodes()
+            .filter((n) => n.type !== 'decision' && priorServiceNames.includes(n.name))
+        : [];
     const contextNodes =
       directMatchedNodes.length > 0
         ? directMatchedNodes
-        : combinedLower !== lower
-          ? matchNonDecisionNodes(combinedLower)
-          : [];
+        : priorMatchedNodes.length > 0
+          ? priorMatchedNodes
+          : combinedLower !== lower
+            ? matchNonDecisionNodes(combinedLower)
+            : [];
     const matchedNodes = directMatchedNodes.length > 0 ? directMatchedNodes : contextNodes;
 
     // Traverse inbound dependents (upstream callers affected by changes) & outbound dependencies
@@ -1393,10 +1479,15 @@ export class GovernanceEngineStore {
       ]),
     ];
 
-    // Check explicit DEC-xxx mentions & stored issue keys (e.g. PAY-101)
-    const explicitDecIds = [...rawQuery.matchAll(/\bDEC-\d{3,}\b/gi)].map((m) =>
-      m[0].toUpperCase(),
-    );
+    // Check explicit DEC-xxx mentions, prior-turn citations, & stored issue keys (e.g. PAY-101)
+    const explicitDecIds = [
+      ...new Set([
+        ...[...rawQuery.matchAll(/\bDEC-\d{3,}\b/gi)].map((m) => m[0].toUpperCase()),
+        ...(rawQuery.toLowerCase().includes('this') || rawQuery.toLowerCase().includes('support')
+          ? (input.priorTurns ?? []).flatMap((t) => t.citedDecisionIds ?? [])
+          : []),
+      ]),
+    ];
     const mentionedIssueKeys = [...rawQuery.matchAll(/\b[A-Z][A-Z0-9]+-\d+\b/g)].map((m) =>
       m[0].toUpperCase(),
     );
@@ -1443,18 +1534,30 @@ export class GovernanceEngineStore {
         };
       });
 
+    const isApprovalOwnerQuery =
+      /\b(which team|who must approve|who approves|required approver|approvers|must approve)\b/i.test(
+        lower,
+      );
     const isPendingIntent =
+      !isApprovalOwnerQuery &&
       /\b(awaiting|pending|my approval|need my review|approve|approval|approvals|require approval|in review|unapproved)\b/i.test(
         lower,
       );
     const isWhatIfIntent =
-      /\b(simulate|what-?if|replace|replacing|remove decision|supersede)\b/i.test(lower);
+      /\b(simulate|what-?if|remove decision|supersede)\b/i.test(lower) ||
+      (/\b(replace|replacing)\b/i.test(lower) &&
+        (explicitDecIds.length > 0 || !/\b(planning to|our|want to)\b/i.test(lower)));
     const isDependencyImpactIntent =
-      /\b(affected|impact|depend|dependents|dependencies|downstream|upstream|modify)\b/i.test(
+      /\b(affected|impact|depend|dependents|dependencies|downstream|upstream|modify|other services)\b/i.test(
         lower,
       );
+    const isFollowUpReversal =
+      Boolean(priorContext) &&
+      /\b(remove|reverse|revert|decommission)\b/i.test(lower) &&
+      /\b(this|that|dependency|proposed|change)\b/i.test(lower);
     const isChangeProposalIntent =
-      /\b(what happens|introduce|add|adopt|migrate|use|change|flag|conflict|conflicts|violate|violation|proposed change)\b/i.test(
+      isFollowUpReversal ||
+      /\b(what happens|introduce|introducing|add|adopt|migrate|use|change|flag|conflict|conflicts|violate|violation|proposed change|planning to|replace|switch|remove)\b/i.test(
         lower,
       );
 
@@ -1497,6 +1600,49 @@ export class GovernanceEngineStore {
         });
       }
     } else if (
+      isFollowUpReversal &&
+      (matchedNodes.length > 0 || bm25Hits.length > 0)
+    ) {
+      intent = 'change_impact';
+      // Extract concrete tech/package terms mentioned in prior turn(s) and flip action strictly to removal
+      const priorOnlyTerms = [
+        ...new Set(
+          priorContext
+            .toLowerCase()
+            .replace(/[^a-z0-9-_\s]/g, ' ')
+            .split(/\s+/)
+            .filter(
+              (tok) =>
+                tok.length >= 3 &&
+                ![
+                  'what',
+                  'happens',
+                  'introduce',
+                  'introducing',
+                  'into',
+                  'the',
+                  'service',
+                  'services',
+                  'change',
+                  'proposed',
+                  'with',
+                  'this',
+                  'that',
+                  'our',
+                ].includes(tok),
+            ),
+        ),
+      ];
+      preflightEvaluation = this.previewChangeImpact(
+        {
+          title: `Remove ${priorOnlyTerms.slice(0, 5).join(' ')}`.trim(),
+          description: `Decommission and remove ${priorOnlyTerms.join(' ')} from ${matchedNodes.map((n) => n.name).join(', ')}`.trim(),
+          componentNames: matchedNodes.map((n) => n.name),
+        },
+        nowIso,
+      ).evaluation;
+    } else if (
+      !isApprovalOwnerQuery &&
       isChangeProposalIntent &&
       (matchedNodes.length > 0 || bm25Hits.length > 0)
     ) {
@@ -1664,7 +1810,94 @@ export class GovernanceEngineStore {
       }
     }
 
+    const retrievedIssues = input.retrievedJiraIssues ?? [];
+    if (retrievedIssues.length > 0) {
+      const relevantIssues = retrievedIssues.filter((iss) => {
+        const hay = `${iss.id} ${iss.title} ${iss.description} ${(iss.componentNames ?? []).join(' ')}`.toLowerCase();
+        return (
+          matchedNodes.some((n) => (iss.componentNames ?? []).includes(n.name) || hay.includes(n.name.toLowerCase())) ||
+          lower.split(/\s+/).some((w) => w.length >= 4 && hay.includes(w))
+        );
+      });
+      if (relevantIssues.length > 0) {
+        answerBlocks.push({
+          heading: `Connected Jira Context (${relevantIssues.length} issue(s))`,
+          detail: relevantIssues
+            .slice(0, 4)
+            .map((iss) => `${iss.id}: ${iss.title}${iss.componentNames?.length ? ` [${iss.componentNames.join(', ')}]` : ''}`)
+            .join(' · '),
+          decisionIds: [],
+        });
+      }
+    }
+
     const matchedDecisions = [...matchedDecisionMap.values()];
+    const approvalDecisionsForBreakdown = decisions.filter(
+      (d) =>
+        matchedDecisions.some((m) => m.id === d.id) ||
+        explicitDecIds.includes(d.id) ||
+        graphPaths.some((gp) => gp.decisionId === d.id),
+    );
+    const approvalRequirements = approvalDecisionsForBreakdown.map((d) => ({
+      decisionId: d.id,
+      tier: d.review.tier,
+      quorum: d.review.quorum,
+      owner: d.owner,
+      approvers: d.approvers,
+    }));
+
+    if (isApprovalOwnerQuery && approvalRequirements.length > 0) {
+      answerBlocks.push({
+        heading: 'Approval & Team Ownership Requirements',
+        detail: approvalRequirements
+          .map(
+            (req) =>
+              `${req.decisionId} (${req.tier}, quorum ${req.quorum}): owner ${req.owner}, authorized approvers [${req.approvers.join(', ') || 'none assigned'}]`,
+          )
+          .join(' · '),
+        decisionIds: approvalRequirements.map((r) => r.decisionId),
+      });
+    }
+
+    const verifiedFacts: string[] = [];
+    if (matchedNodes.length > 0) {
+      verifiedFacts.push(`Matched graph nodes: ${matchedNodes.map((n) => n.name).join(', ')}`);
+    }
+    if (inboundDependentSet.size > 0) {
+      verifiedFacts.push(`Inbound dependents: ${[...inboundDependentSet].join(', ')}`);
+    }
+    if (outboundDependencySet.size > 0) {
+      verifiedFacts.push(`Outbound dependencies: ${[...outboundDependencySet].join(', ')}`);
+    }
+    if (effectiveIssueSubject) {
+      verifiedFacts.push(`Retrieved Jira issue: ${effectiveIssueSubject.id} (${effectiveIssueSubject.title})`);
+    }
+    if (retrievedIssues.length > 0) {
+      verifiedFacts.push(`Connected Jira issue pool inspected: ${retrievedIssues.length} issue(s)`);
+    }
+
+    const persistedDecisionsForBreakdown = decisions
+      .filter((d) => matchedDecisions.some((m) => m.id === d.id))
+      .map((d) => ({
+        id: d.id,
+        title: d.title,
+        status: d.status,
+        isSample: d.isSample,
+      }));
+
+    const missingEvidence: string[] = [];
+    if (matchedNodes.length === 0 && !effectiveIssueSubject) {
+      missingEvidence.push(
+        `No services or components in the relationship graph matched "${rawQuery}".`,
+      );
+    }
+    if (matchedDecisions.length === 0 && intent !== 'pending_approvals') {
+      missingEvidence.push('No persisted architectural decisions matched this query.');
+    }
+    if (retrievedIssues.length === 0 && !effectiveIssueSubject) {
+      missingEvidence.push('No live Jira issues were attached or matched for additional task context.');
+    }
+
     const abstained =
       answerBlocks.length === 0 ||
       (matchedDecisions.length === 0 &&
@@ -1694,17 +1927,43 @@ export class GovernanceEngineStore {
     return {
       query: rawQuery,
       intent,
+      taskCategory,
       abstained,
       headline,
       answerBlocks,
       matchedDecisions,
       graphPaths,
       impactedServices,
+      inboundDependents: [...inboundDependentSet],
+      outboundDependencies: [...outboundDependencySet],
       ...(preflightEvaluation !== undefined ? { preflightEvaluation } : {}),
       ...(whatIfSimulation !== undefined ? { whatIfSimulation } : {}),
       pendingApprovals: {
         decisions: pendingDecisionItems,
         exceptions: pendingExceptionItems,
+      },
+      epistemicBreakdown: {
+        verifiedFacts,
+        persistedDecisions: persistedDecisionsForBreakdown,
+        ...(preflightEvaluation !== undefined
+          ? {
+              deterministicEvaluation: {
+                overallVerdict: preflightEvaluation.overallVerdict,
+                effectiveVerdict: preflightEvaluation.effectiveVerdict,
+                confidence: preflightEvaluation.confidence,
+                findingsCount: preflightEvaluation.findings.length,
+              },
+            }
+          : {}),
+        ...(whatIfSimulation !== undefined
+          ? {
+              hypotheticalOutcome: `Hypothetical only (never enacted): ${whatIfSimulation.flippedCount} verdict flip(s) if ${whatIfSimulation.targetDecisionId} is ${whatIfSimulation.operation}d.`,
+            }
+          : intent === 'change_impact'
+            ? { hypotheticalOutcome: 'Preview change-impact simulation only — no decision or policy rule was modified.' }
+            : {}),
+        approvalRequirements,
+        missingEvidence,
       },
       rovoPrompt,
     };

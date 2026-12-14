@@ -9,16 +9,33 @@ import {
   type PrincipalRecord,
 } from '@decision-intelligence/engine';
 import {
+  fetchConnectedJiraProjects,
   fetchCurrentJiraActor,
   fetchIssue,
+  fetchProjectComponents,
+  JiraIntegrationError,
   listInvestigations,
   mutateInvestigations,
   mutateStore,
   readStore,
+  resetDemoStore,
+  searchConnectedJiraIssues,
   searchJiraUsers,
   type InvestigationTurnRecord,
   type PersistedInvestigation,
+  type WorkspaceDataMode,
 } from './jira-store';
+
+function resolveMode(payload: unknown): WorkspaceDataMode {
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    (payload as Record<string, unknown>)['mode'] === 'demo'
+  ) {
+    return 'demo';
+  }
+  return 'connected';
+}
 
 const resolver = new Resolver();
 
@@ -226,9 +243,10 @@ resolver.define<{ query: string }, unknown>('searchJiraUsers', async (req) => {
   return searchJiraUsers(q);
 });
 
-// Unified Global Page Loader (1 read instead of 4 redundant KVS reads)
-resolver.define('getDashboardOverview', async () => {
-  const store = await readStore();
+// Unified Global Page Loader (strictly respects mode='connected' vs mode='demo')
+resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDashboardOverview', async (req) => {
+  const mode = resolveMode(req.payload);
+  const store = await readStore(mode);
   const displayNames = principalDisplayMap(store.listPrincipals());
   const nowIso = new Date().toISOString();
   const decisions = store.listDecisions().map((d) => serializeDecisionForUi(d, displayNames));
@@ -244,6 +262,7 @@ resolver.define('getDashboardOverview', async () => {
   }
 
   return {
+    mode,
     decisions,
     graph,
     driftRecords,
@@ -262,53 +281,321 @@ resolver.define('getDashboardOverview', async () => {
   };
 });
 
-// Global page individual resolvers (kept for backward compatibility)
-resolver.define('getDecisions', async () => {
-  const store = await readStore();
+// Decisions History — ALWAYS reads Connected Organisation records only (never sample-dataset.ts)
+resolver.define('getDecisionsHistory', async () => {
+  const store = await readStore('connected');
+  const investigations = await listInvestigations('connected');
+  const displayNames = principalDisplayMap(store.listPrincipals());
+  const allSubjects = store.listSubjects();
+  const allExceptions = store.listExceptions();
+  const fullLedger = store.listLedger();
+
+  const nonSampleDecisions = store
+    .listDecisions()
+    .filter((d) => !d.isSample)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  return nonSampleDecisions.map((d) => {
+    const serialized = serializeDecisionForUi(d, displayNames);
+
+    const evaluatedSubjects = allSubjects
+      .filter((sub) => !sub.isSample)
+      .map((sub) => ({
+        sub,
+        evalResult: store.getLatestEvaluation(sub.id),
+      }))
+      .filter(({ evalResult }) =>
+        evalResult?.findings.some((f) => f.decisionId === d.id),
+      );
+
+    const linkedIssues = evaluatedSubjects
+      .filter(({ sub }) => sub.kind === 'jira_issue')
+      .map(({ sub, evalResult }) => ({
+        issueKey: sub.id,
+        title: sub.title,
+        verdict:
+          evalResult?.findings.find((f) => f.decisionId === d.id)?.verdict ??
+          evalResult?.effectiveVerdict ??
+          'UNKNOWN',
+        projectKey: sub.projectKey,
+      }));
+
+    const linkedPullRequests = evaluatedSubjects
+      .filter(({ sub }) => sub.kind === 'unified_diff' || sub.id.startsWith('PR:'))
+      .map(({ sub, evalResult }) => ({
+        subjectId: sub.id,
+        title: sub.title,
+        verdict:
+          evalResult?.findings.find((f) => f.decisionId === d.id)?.verdict ??
+          evalResult?.effectiveVerdict ??
+          'UNKNOWN',
+      }));
+
+    const findingsForDecision = evaluatedSubjects
+      .map(({ evalResult }) => evalResult?.findings.find((f) => f.decisionId === d.id))
+      .filter((f): f is NonNullable<typeof f> => Boolean(f));
+
+    const gateB = store.getLatestGateB(d.id);
+    const decisionLedger = fullLedger.filter((entry) => entry.decisionId === d.id);
+    const decisionExceptions = allExceptions.filter((ex) => ex.decisionId === d.id);
+    const relatedInvestigations = investigations
+      .filter((inv) =>
+        inv.turns.some((t) =>
+          t.result.matchedDecisions.some((m) => m.id === d.id),
+        ),
+      )
+      .map((inv) => ({
+        id: inv.id,
+        title: inv.title,
+        updatedAt: inv.updatedAt,
+      }));
+
+    return {
+      ...serialized,
+      linkedIssues,
+      linkedPullRequests,
+      gateASummary: {
+        totalEvaluations: findingsForDecision.length,
+        violations: findingsForDecision.filter((f) => f.verdict === 'CONFIRMED_VIOLATION').length,
+        conflicts: findingsForDecision.filter((f) => f.verdict === 'POTENTIAL_CONFLICT').length,
+        aligned: findingsForDecision.filter((f) => f.verdict === 'ALIGNED').length,
+        latestVerdict: findingsForDecision[0]?.verdict ?? null,
+      },
+      gateBSummary: gateB
+        ? {
+            escalate: gateB.escalate,
+            routedTo:
+              'target' in gateB.routeTarget
+                ? gateB.routeTarget.target
+                : gateB.routeTarget.code,
+            contradictedDecisionIds: gateB.contradictedDecisionIds,
+            summary: gateB.summary,
+          }
+        : null,
+      humanApprovalStatus: {
+        quorum: d.review.quorum,
+        approvalsCount: d.review.approvals.length,
+        unresolvedObjections: d.review.objections.filter((o) => !o.resolved).length,
+        approverProfiles: serialized.approverProfiles,
+        approvalProfiles: serialized.review.approvalProfiles,
+      },
+      exceptionsCount: decisionExceptions.length,
+      relatedInvestigations,
+      relatedDecisions: {
+        supersedes: d.supersedes,
+        ...(d.supersededBy ? { supersededBy: d.supersededBy } : {}),
+        relatesTo: d.relatesTo,
+        conflictsWith: d.conflictsWith,
+      },
+      auditHistory: decisionLedger,
+    };
+  });
+});
+
+// Live Jira Integration Status & Workspace Sync (Connected Organisation Mode ONLY)
+resolver.define('getJiraIntegrationStatus', async (req) => {
+  const actorId = getOptionalActorId(req);
+  const store = await readStore('connected');
+  const actorProfile =
+    actorId && actorId !== 'anonymous'
+      ? await fetchCurrentJiraActor(actorId)
+      : { accountId: 'anonymous', displayName: 'Unauthenticated' };
+
+  try {
+    const projects = await fetchConnectedJiraProjects();
+    return {
+      connected: true,
+      permissionsOk: true,
+      accountId: actorProfile.accountId,
+      displayName: actorProfile.displayName,
+      projects,
+      syncedGraphNodes: store.getGraph().listNodes().filter((n) => !n.isSample).length,
+      syncedSubjects: store.listSubjects().filter((s) => !s.isSample).length,
+      error: null,
+      errorCategory: null,
+    };
+  } catch (err) {
+    const isJiraErr = err instanceof JiraIntegrationError;
+    return {
+      connected: false,
+      permissionsOk: isJiraErr ? err.category !== 'permission_denied' : false,
+      accountId: actorProfile.accountId,
+      displayName: actorProfile.displayName,
+      projects: [],
+      syncedGraphNodes: store.getGraph().listNodes().filter((n) => !n.isSample).length,
+      syncedSubjects: store.listSubjects().filter((s) => !s.isSample).length,
+      error: err instanceof Error ? err.message : 'Unable to reach Jira REST API.',
+      errorCategory: isJiraErr ? err.category : 'api_error',
+    };
+  }
+});
+
+resolver.define<{ projectKeys?: string[]; jql?: string; maxIssues?: number }, unknown>(
+  'syncJiraWorkspaceContext',
+  async (req) => {
+    const actorId = requireActorId(req);
+    const projects = await fetchConnectedJiraProjects();
+    const targetKeys =
+      req.payload?.projectKeys && req.payload.projectKeys.length > 0
+        ? req.payload.projectKeys.map((k) => k.trim().toUpperCase()).filter(Boolean)
+        : projects.slice(0, 10).map((p) => p.key);
+
+    const componentArrays = await Promise.all(
+      targetKeys.map((key) => fetchProjectComponents(key).catch(() => [])),
+    );
+    const components = componentArrays.flat();
+    const defaultJql =
+      targetKeys.length > 0
+        ? `project in (${targetKeys.join(',')}) ORDER BY updated DESC`
+        : 'ORDER BY updated DESC';
+    const jql = req.payload?.jql?.trim() || defaultJql;
+    const issues = await searchConnectedJiraIssues(jql, req.payload?.maxIssues ?? 20);
+    const nowIso = new Date().toISOString();
+
+    return mutateStore(
+      (store) => {
+        const graph = store.getGraph();
+        let componentsSyncedCount = 0;
+        for (const comp of components) {
+          const node = store.ensureServiceNode(comp.name, comp.leadDisplayName ?? actorId);
+          graph.upsertNode({
+            ...node,
+            projectKeys: [...new Set([...(node.projectKeys ?? []), comp.projectKey])],
+            isSample: false,
+          });
+          componentsSyncedCount += 1;
+        }
+
+        const issueByKey = new Map(issues.map((i) => [i.issueKey, i]));
+        const evaluatedIssues = issues.map((issue) => {
+          for (const compName of issue.components) {
+            const node = store.ensureServiceNode(compName, actorId);
+            if (issue.projectKey) {
+              graph.upsertNode({
+                ...node,
+                projectKeys: [...new Set([...(node.projectKeys ?? []), issue.projectKey])],
+                isSample: false,
+              });
+            }
+          }
+
+          for (const link of issue.issueLinks ?? []) {
+            const targetIssue = issueByKey.get(link.targetKey);
+            if (!targetIssue) continue;
+            for (const srcComp of issue.components) {
+              for (const dstComp of targetIssue.components) {
+                if (srcComp === dstComp) continue;
+                const srcNode = store.ensureServiceNode(srcComp, actorId);
+                const dstNode = store.ensureServiceNode(dstComp, actorId);
+                graph.upsertEdge({
+                  id: `edge:jira-link:${srcNode.id}->${dstNode.id}`,
+                  from: srcNode.id,
+                  type: 'depends_on',
+                  to: dstNode.id,
+                  note: `Discovered from Jira link ${issue.issueKey} (${link.linkType}) ${link.targetKey}`,
+                  isSample: false,
+                });
+              }
+            }
+          }
+
+          const subject: ChangeSubject = {
+            id: issue.issueKey,
+            kind: 'jira_issue',
+            title: issue.summary,
+            description: issue.description,
+            status: issue.done ? 'done' : 'open',
+            ...(issue.projectKey ? { projectKey: issue.projectKey } : {}),
+            labels: issue.labels,
+            componentNames: issue.components,
+            changedFiles: [],
+            isSample: false,
+            createdAt: issue.created,
+          };
+          const evalRes = store.evaluateChangeGateA(subject, actorId, nowIso);
+          return {
+            issueKey: issue.issueKey,
+            projectKey: issue.projectKey,
+            summary: issue.summary,
+            components: issue.components,
+            status: issue.status,
+            effectiveVerdict: evalRes.effectiveVerdict,
+            findingsCount: evalRes.findings.length,
+          };
+        });
+
+        return {
+          synced: true,
+          syncedAt: nowIso,
+          projects,
+          componentsSyncedCount,
+          issuesEvaluatedCount: evaluatedIssues.length,
+          evaluatedIssues,
+        };
+      },
+      6,
+      'connected',
+    );
+  },
+);
+
+resolver.define('resetDemoSandbox', async () => {
+  await resetDemoStore();
+  return { reset: true, mode: 'demo' as const };
+});
+
+// Global page individual resolvers (mode-isolated)
+resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDecisions', async (req) => {
+  const mode = resolveMode(req.payload);
+  const store = await readStore(mode);
   const displayNames = principalDisplayMap(store.listPrincipals());
   return store.listDecisions().map((d) => serializeDecisionForUi(d, displayNames));
 });
 
-resolver.define<{ decisionId: string }, unknown>('getDecisionDetail', async (req) => {
-  const store = await readStore();
-  const decision = store.getDecision(req.payload.decisionId);
-  if (!decision) {
-    throw new Error(`Decision "${req.payload.decisionId}" not found.`);
-  }
-  const displayNames = principalDisplayMap(store.listPrincipals());
-  const serialized = serializeDecisionForUi(decision, displayNames);
-  const versions = store.getDecisionVersions(decision.id);
-  const gateB = store.getLatestGateB(decision.id) ?? null;
-  const ledgerEntries = await store.getAuditLedger(decision.id);
-  const exceptions = store.listExceptions().filter((e) => e.decisionId === decision.id);
-  const graph = store.getGraph();
-  const affectedServiceBlast = serialized.affectedServices.map((svc) => {
-    const node = graph
-      .listNodes()
-      .find((n) => n.name === svc || n.id === `svc:${svc}` || n.id === svc);
+resolver.define<{ decisionId: string; mode?: WorkspaceDataMode }, unknown>(
+  'getDecisionDetail',
+  async (req) => {
+    const mode = resolveMode(req.payload);
+    const store = await readStore(mode);
+    const decision = store.getDecision(req.payload.decisionId);
+    if (!decision) {
+      throw new Error(`Decision "${req.payload.decisionId}" not found.`);
+    }
+    const displayNames = principalDisplayMap(store.listPrincipals());
+    const serialized = serializeDecisionForUi(decision, displayNames);
+    const versions = store.getDecisionVersions(decision.id);
+    const gateB = store.getLatestGateB(decision.id) ?? null;
+    const ledgerEntries = await store.getAuditLedger(decision.id);
+    const exceptions = store.listExceptions().filter((e) => e.decisionId === decision.id);
+    const graph = store.getGraph();
+    const affectedServiceBlast = serialized.affectedServices.map((svc) => {
+      const node = graph
+        .listNodes()
+        .find((n) => n.name === svc || n.id === `svc:${svc}` || n.id === svc);
+      return {
+        service: svc,
+        dependentCount: node ? graph.inboundDependentCount(node.id) : 0,
+      };
+    });
+
     return {
-      service: svc,
-      dependentCount: node ? graph.inboundDependentCount(node.id) : 0,
+      decision: serialized,
+      versions,
+      gateB,
+      ledgerEntries,
+      exceptions,
+      affectedServiceBlast,
     };
-  });
+  },
+);
 
-  return {
-    decision: serialized,
-    versions,
-    gateB,
-    ledgerEntries,
-    exceptions,
-    affectedServiceBlast,
-  };
-});
-
-resolver.define('getGraph', async () => {
-  const store = await readStore();
+resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getGraph', async (req) => {
+  const store = await readStore(resolveMode(req.payload));
   return serializeGraphForUi(store);
 });
 
-resolver.define('getDriftRecords', async () => {
-  const store = await readStore();
+resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDriftRecords', async (req) => {
+  const store = await readStore(resolveMode(req.payload));
   const nowIso = new Date().toISOString();
   return store.detectDrift(nowIso).map((d) => ({
     subjectId: d.subjectId,
@@ -320,8 +607,8 @@ resolver.define('getDriftRecords', async () => {
   }));
 });
 
-resolver.define('getExceptions', async () => {
-  const store = await readStore();
+resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getExceptions', async (req) => {
+  const store = await readStore(resolveMode(req.payload));
   return store.listExceptions();
 });
 
@@ -333,27 +620,36 @@ resolver.define('getCurrentIssueKey', async ({ context }) => {
   return typeof issue?.['key'] === 'string' ? issue['key'] : null;
 });
 
-resolver.define<{ issueKey: string }, unknown>('evaluateIssueGateA', async (req) => {
-  const actorId = getOptionalActorId(req);
-  const issue = await fetchIssue(req.payload.issueKey);
-  const subject: ChangeSubject = {
-    id: issue.issueKey,
-    kind: 'jira_issue',
-    title: issue.summary,
-    description: issue.description,
-    status: issue.done ? 'done' : 'open',
-    labels: issue.labels,
-    componentNames: issue.components,
-    changedFiles: [],
-    isSample: false,
-    createdAt: issue.created,
-  };
+resolver.define<{ issueKey: string; mode?: WorkspaceDataMode }, unknown>(
+  'evaluateIssueGateA',
+  async (req) => {
+    const mode = resolveMode(req.payload);
+    const actorId = getOptionalActorId(req);
+    const issue = await fetchIssue(req.payload.issueKey);
+    const subject: ChangeSubject = {
+      id: issue.issueKey,
+      kind: 'jira_issue',
+      title: issue.summary,
+      description: issue.description,
+      status: issue.done ? 'done' : 'open',
+      ...(issue.projectKey ? { projectKey: issue.projectKey } : {}),
+      labels: issue.labels,
+      componentNames: issue.components,
+      changedFiles: [],
+      isSample: false,
+      createdAt: issue.created,
+    };
 
-  return mutateStore((store) => {
-    const result = store.evaluateChangeGateA(subject, actorId, new Date().toISOString());
-    return serializeGateAEvaluationForUi(store, result);
-  });
-});
+    return mutateStore(
+      (store) => {
+        const result = store.evaluateChangeGateA(subject, actorId, new Date().toISOString());
+        return serializeGateAEvaluationForUi(store, result);
+      },
+      6,
+      mode,
+    );
+  },
+);
 
 resolver.define<{ issueKey: string }, unknown>('getIssueContext', async (req) => {
   return fetchIssue(req.payload.issueKey);
@@ -361,36 +657,40 @@ resolver.define<{ issueKey: string }, unknown>('getIssueContext', async (req) =>
 
 async function resolveIssueSubjectIfPresent(
   store: GovernanceEngineStore,
-  rawIssueKey?: string,
+  rawIssueKey: string | undefined,
+  mode: WorkspaceDataMode,
 ): Promise<ChangeSubject | undefined> {
   const key = rawIssueKey?.trim().toUpperCase();
   if (!key) return undefined;
-  try {
-    const issue = await fetchIssue(key);
-    return {
-      id: issue.issueKey,
-      kind: 'jira_issue',
-      title: issue.summary,
-      description: issue.description,
-      status: issue.done ? 'done' : 'open',
-      labels: issue.labels,
-      componentNames: issue.components,
-      changedFiles: [],
-      isSample: false,
-      createdAt: issue.created,
-    };
-  } catch (err) {
-    const existing =
-      store.listSubjects().find((s) => s.id === key || s.id === `ISSUE:${key}`) ??
-      undefined;
-    if (existing) return existing;
-    throw err;
+
+  // Strictly inside isolated Demo Sandbox, allow explicit demo fixtures (e.g. SAMPLE PAY-101)
+  if (mode === 'demo') {
+    const demoSubject = store
+      .listSubjects()
+      .find((s) => s.isSample && (s.id === key || s.id === `ISSUE:${key}`));
+    if (demoSubject) return demoSubject;
   }
+
+  // Connected Organisation Mode NEVER falls back to sample subjects on Jira API error
+  const issue = await fetchIssue(key);
+  return {
+    id: issue.issueKey,
+    kind: 'jira_issue',
+    title: issue.summary,
+    description: issue.description,
+    status: issue.done ? 'done' : 'open',
+    ...(issue.projectKey ? { projectKey: issue.projectKey } : {}),
+    labels: issue.labels,
+    componentNames: issue.components,
+    changedFiles: [],
+    isSample: false,
+    createdAt: issue.created,
+  };
 }
 
-// Rovo Intelligence Center & Persisted Investigations resolvers
-resolver.define('listInvestigations', async () => {
-  return listInvestigations();
+// Rovo Intelligence Center & Persisted Investigations resolvers (strictly mode-isolated)
+resolver.define<{ mode?: WorkspaceDataMode }, unknown>('listInvestigations', async (req) => {
+  return listInvestigations(resolveMode(req.payload));
 });
 
 resolver.define<
@@ -398,9 +698,11 @@ resolver.define<
     title?: string;
     focusService?: string;
     issueKey?: string;
+    mode?: WorkspaceDataMode;
   },
   PersistedInvestigation
 >('createInvestigation', async (req) => {
+  const mode = resolveMode(req.payload);
   const actorId = getOptionalActorId(req);
   const nowIso = new Date().toISOString();
   const focusService = req.payload?.focusService?.trim() || undefined;
@@ -421,20 +723,27 @@ resolver.define<
     turns: [],
   };
 
-  return mutateInvestigations((items) => ({
-    next: [created, ...items],
-    result: created,
-  }));
+  return mutateInvestigations(
+    (items) => ({
+      next: [created, ...items],
+      result: created,
+    }),
+    6,
+    mode,
+  );
 });
 
-resolver.define<{ investigationId: string }, { deleted: boolean; investigationId: string }>(
-  'deleteInvestigation',
-  async (req) => {
-    const targetId = req.payload?.investigationId?.trim();
-    if (!targetId) {
-      throw new Error('investigationId is required.');
-    }
-    return mutateInvestigations((items) => {
+resolver.define<
+  { investigationId: string; mode?: WorkspaceDataMode },
+  { deleted: boolean; investigationId: string }
+>('deleteInvestigation', async (req) => {
+  const mode = resolveMode(req.payload);
+  const targetId = req.payload?.investigationId?.trim();
+  if (!targetId) {
+    throw new Error('investigationId is required.');
+  }
+  return mutateInvestigations(
+    (items) => {
       const next = items.filter((inv) => inv.id !== targetId);
       return {
         next,
@@ -443,9 +752,11 @@ resolver.define<{ investigationId: string }, { deleted: boolean; investigationId
           investigationId: targetId,
         },
       };
-    });
-  },
-);
+    },
+    6,
+    mode,
+  );
+});
 
 resolver.define<
   {
@@ -455,18 +766,20 @@ resolver.define<
     focusService?: string;
     issueKey?: string;
     priorContext?: string;
+    mode?: WorkspaceDataMode;
   },
   { investigation: PersistedInvestigation; turn: InvestigationTurnRecord }
 >('runInvestigationTurn', async (req) => {
+  const mode = resolveMode(req.payload);
   const actorId = getOptionalActorId(req);
   const query = req.payload?.query?.trim() ?? '';
   if (!query) {
     throw new Error('Query cannot be empty.');
   }
-  const store = await readStore();
+  const store = await readStore(mode);
   const nowIso = new Date().toISOString();
 
-  const existingList = await listInvestigations();
+  const existingList = await listInvestigations(mode);
   const existingInv = req.payload?.investigationId
     ? existingList.find((inv) => inv.id === req.payload.investigationId)
     : undefined;
@@ -483,13 +796,27 @@ resolver.define<
       .join(' ') ||
     undefined;
 
-  const issueSubject = await resolveIssueSubjectIfPresent(store, effectiveIssueKey);
+  const priorTurns = existingInv?.turns.map((t) => ({
+    query: t.query,
+    impactedServices: t.result.impactedServices,
+    citedDecisionIds: t.result.matchedDecisions.map((d) => d.id),
+    intent: t.result.intent,
+  }));
+
+  const retrievedJiraIssues =
+    mode === 'connected'
+      ? store.listSubjects().filter((s) => !s.isSample && s.kind === 'jira_issue')
+      : undefined;
+
+  const issueSubject = await resolveIssueSubjectIfPresent(store, effectiveIssueKey, mode);
   const result = store.investigateQuery({
     query,
     actorId,
     issueSubject,
     focusService: effectiveFocusService,
     priorContext: derivedPriorContext,
+    ...(retrievedJiraIssues ? { retrievedJiraIssues } : {}),
+    ...(priorTurns ? { priorTurns } : {}),
     nowIso,
   });
 
@@ -502,45 +829,49 @@ resolver.define<
     result,
   };
 
-  return mutateInvestigations((items) => {
-    const current = existingInv
-      ? items.find((inv) => inv.id === existingInv.id)
-      : undefined;
-    if (current) {
-      const updated: PersistedInvestigation = {
-        ...current,
+  return mutateInvestigations(
+    (items) => {
+      const current = existingInv
+        ? items.find((inv) => inv.id === existingInv.id)
+        : undefined;
+      if (current) {
+        const updated: PersistedInvestigation = {
+          ...current,
+          ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
+          ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
+          title:
+            current.turns.length === 0 &&
+            (current.title === 'New Rovo Investigation' || current.title.startsWith('Investigation:'))
+              ? query.slice(0, 80)
+              : current.title,
+          updatedAt: nowIso,
+          turns: [...current.turns, turn],
+        };
+        const rest = items.filter((inv) => inv.id !== current.id);
+        return {
+          next: [updated, ...rest],
+          result: { investigation: updated, turn },
+        };
+      }
+
+      const newInv: PersistedInvestigation = {
+        id: `INV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        title: req.payload?.title?.trim() || query.slice(0, 80),
         ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
         ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
-        title:
-          current.turns.length === 0 &&
-          (current.title === 'New Rovo Investigation' || current.title.startsWith('Investigation:'))
-            ? query.slice(0, 80)
-            : current.title,
+        createdBy: actorId,
+        createdAt: nowIso,
         updatedAt: nowIso,
-        turns: [...current.turns, turn],
+        turns: [turn],
       };
-      const rest = items.filter((inv) => inv.id !== current.id);
       return {
-        next: [updated, ...rest],
-        result: { investigation: updated, turn },
+        next: [newInv, ...items],
+        result: { investigation: newInv, turn },
       };
-    }
-
-    const newInv: PersistedInvestigation = {
-      id: `INV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      title: req.payload?.title?.trim() || query.slice(0, 80),
-      ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
-      ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
-      createdBy: actorId,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      turns: [turn],
-    };
-    return {
-      next: [newInv, ...items],
-      result: { investigation: newInv, turn },
-    };
-  });
+    },
+    6,
+    mode,
+  );
 });
 
 resolver.define<
@@ -549,18 +880,25 @@ resolver.define<
     issueKey?: string;
     focusService?: string;
     priorContext?: string;
+    mode?: WorkspaceDataMode;
   },
   unknown
 >('investigateQuery', async (req) => {
+  const mode = resolveMode(req.payload);
   const actorId = getOptionalActorId(req);
-  const store = await readStore();
-  const issueSubject = await resolveIssueSubjectIfPresent(store, req.payload.issueKey);
+  const store = await readStore(mode);
+  const issueSubject = await resolveIssueSubjectIfPresent(store, req.payload.issueKey, mode);
+  const retrievedJiraIssues =
+    mode === 'connected'
+      ? store.listSubjects().filter((s) => !s.isSample && s.kind === 'jira_issue')
+      : undefined;
   return store.investigateQuery({
     query: req.payload.query,
     actorId,
     issueSubject,
     focusService: req.payload.focusService,
     priorContext: req.payload.priorContext,
+    ...(retrievedJiraIssues ? { retrievedJiraIssues } : {}),
     nowIso: new Date().toISOString(),
   });
 });
@@ -572,10 +910,11 @@ resolver.define<
     componentNames?: string[];
     changedFiles?: string[];
     unifiedDiff?: string;
+    mode?: WorkspaceDataMode;
   },
   unknown
 >('previewChangeImpact', async (req) => {
-  const store = await readStore();
+  const store = await readStore(resolveMode(req.payload));
   const preview = store.previewChangeImpact(req.payload, new Date().toISOString());
   return {
     evaluation: serializeGateAEvaluationForUi(store, preview.evaluation),
@@ -591,107 +930,146 @@ resolver.define<
     reason: string;
     requestedDays?: number;
     maxDays?: number;
+    mode?: WorkspaceDataMode;
   },
   unknown
 >('requestException', async (req) => {
+  const mode = resolveMode(req.payload);
   const actorId = requireActorId(req);
   const days = Number(req.payload.requestedDays ?? req.payload.maxDays ?? 14);
-  return mutateStore((store) =>
-    store.requestException({
-      decisionId: req.payload.decisionId,
-      subjectId: req.payload.subjectId,
-      requestedBy: actorId, // Strictly from Forge resolver context, never from form input
-      reason: req.payload.reason,
-      requestedDays: days,
-    }),
+  return mutateStore(
+    (store) =>
+      store.requestException({
+        decisionId: req.payload.decisionId,
+        subjectId: req.payload.subjectId,
+        requestedBy: actorId, // Strictly from Forge resolver context, never from form input
+        reason: req.payload.reason,
+        requestedDays: days,
+      }),
+    6,
+    mode,
   );
 });
 
-resolver.define<{ exceptionId: string; note?: string }, unknown>(
+resolver.define<{ exceptionId: string; note?: string; mode?: WorkspaceDataMode }, unknown>(
   'approveException',
   async (req) => {
+    const mode = resolveMode(req.payload);
     const actorId = requireActorId(req);
-    return mutateStore((store) =>
-      store.approveException({
-        exceptionId: req.payload.exceptionId,
-        approvedBy: actorId,
-        note: req.payload.note,
-      }),
+    return mutateStore(
+      (store) =>
+        store.approveException({
+          exceptionId: req.payload.exceptionId,
+          approvedBy: actorId,
+          note: req.payload.note,
+        }),
+      6,
+      mode,
     );
   },
 );
 
-resolver.define<{ exceptionId: string; reason: string }, unknown>(
+resolver.define<{ exceptionId: string; reason: string; mode?: WorkspaceDataMode }, unknown>(
   'rejectException',
   async (req) => {
+    const mode = resolveMode(req.payload);
     const actorId = requireActorId(req);
-    return mutateStore((store) =>
-      store.rejectException({
-        exceptionId: req.payload.exceptionId,
-        rejectedBy: actorId,
-        reason: req.payload.reason,
-      }),
+    return mutateStore(
+      (store) =>
+        store.rejectException({
+          exceptionId: req.payload.exceptionId,
+          rejectedBy: actorId,
+          reason: req.payload.reason,
+        }),
+      6,
+      mode,
     );
   },
 );
 
 resolver.define<
-  { decisionId: string; subjectId: string; reason: string; requestedBy: string; maxDays: number },
+  {
+    decisionId: string;
+    subjectId: string;
+    reason: string;
+    requestedBy: string;
+    maxDays: number;
+    mode?: WorkspaceDataMode;
+  },
   unknown
 >('grantException', async (req) => {
+  const mode = resolveMode(req.payload);
   const actorId = requireActorId(req);
-  return mutateStore((store) => {
-    const decision = store.getDecision(req.payload.decisionId);
-    if (!decision) {
-      throw new Error(`Decision "${req.payload.decisionId}" not found.`);
-    }
-    if (!store.listPrincipals().some((p) => p.id === actorId)) {
-      store.registerHumanPrincipal(actorId);
-    }
-    const result = store.grantException({
-      decisionId: req.payload.decisionId,
-      subjectId: req.payload.subjectId.trim(),
-      reason: req.payload.reason,
-      requestedBy: req.payload.requestedBy.trim(),
-      approvedBy: actorId,
-      createdAtIso: new Date().toISOString(),
-      expiresAtIso: new Date(
-        Date.now() + Number(req.payload.maxDays) * 86_400_000,
-      ).toISOString(),
-    });
-    return result.exception;
-  });
+  return mutateStore(
+    (store) => {
+      const decision = store.getDecision(req.payload.decisionId);
+      if (!decision) {
+        throw new Error(`Decision "${req.payload.decisionId}" not found.`);
+      }
+      if (!store.listPrincipals().some((p) => p.id === actorId)) {
+        store.registerHumanPrincipal(actorId);
+      }
+      const result = store.grantException({
+        decisionId: req.payload.decisionId,
+        subjectId: req.payload.subjectId.trim(),
+        reason: req.payload.reason,
+        requestedBy: req.payload.requestedBy.trim(),
+        approvedBy: actorId,
+        createdAtIso: new Date().toISOString(),
+        expiresAtIso: new Date(
+          Date.now() + Number(req.payload.maxDays) * 86_400_000,
+        ).toISOString(),
+      });
+      return result.exception;
+    },
+    6,
+    mode,
+  );
 });
 
-resolver.define<{ exceptionId: string; revocationReason?: string }, unknown>(
+resolver.define<{ exceptionId: string; revocationReason?: string; mode?: WorkspaceDataMode }, unknown>(
   'revokeException',
   async (req) => {
+    const mode = resolveMode(req.payload);
     const actorId = requireActorId(req);
     const reason = req.payload.revocationReason?.trim() || 'Revoked by authorized reviewer';
-    return mutateStore(async (store) => {
-      await store.revokeException(req.payload.exceptionId, reason, actorId);
-      return { success: true };
-    });
+    return mutateStore(
+      async (store) => {
+        await store.revokeException(req.payload.exceptionId, reason, actorId);
+        return { success: true };
+      },
+      6,
+      mode,
+    );
   },
 );
 
-resolver.define<{ exceptionId: string; extensionDays: number }, unknown>(
+resolver.define<{ exceptionId: string; extensionDays: number; mode?: WorkspaceDataMode }, unknown>(
   'extendException',
   async (req) => {
+    const mode = resolveMode(req.payload);
     const actorId = requireActorId(req);
-    return mutateStore(async (store) => {
-      await store.extendException(req.payload.exceptionId, req.payload.extensionDays, actorId);
-      return { success: true };
-    });
+    return mutateStore(
+      async (store) => {
+        await store.extendException(req.payload.exceptionId, req.payload.extensionDays, actorId);
+        return { success: true };
+      },
+      6,
+      mode,
+    );
   },
 );
 
 // What-if simulator resolver
 resolver.define<
-  { proposal: { decisionId: string; action: 'introduce' | 'remove' | 'modify'; summary: string } },
+  {
+    proposal: { decisionId: string; action: 'introduce' | 'remove' | 'modify'; summary: string };
+    mode?: WorkspaceDataMode;
+  },
   unknown
 >('simulateWhatIf', async (req) => {
-  return mutateStore((store) => store.simulateWhatIf(req.payload.proposal));
+  const mode = resolveMode(req.payload);
+  return mutateStore((store) => store.simulateWhatIf(req.payload.proposal), 6, mode);
 });
 
 // Decision lifecycle resolvers (strict backend authorization + no self-approval)
@@ -725,6 +1103,7 @@ resolver.define<
       recommendation?: string;
     }>;
     quorum?: number;
+    mode?: WorkspaceDataMode;
   },
   unknown
 >('proposeDecision', async (req) => {
@@ -762,85 +1141,111 @@ resolver.define<
     };
   });
 
-  return mutateStore(async (store) => {
-    store.registerHumanPrincipal(actorProfile.accountId, actorProfile.displayName);
-    const decision = await store.proposeDecision({
-      id: req.payload.id,
-      title: req.payload.title,
-      summary: req.payload.summary,
-      rationale: req.payload.rationale,
-      domain: req.payload.domain,
-      reversibility: req.payload.reversibility,
-      blastRadius: req.payload.blastRadius,
-      owner: ownerId,
-      ownerDisplayName:
-        ownerId === actorId ? actorProfile.displayName : req.payload.ownerDisplayName,
-      proposedBy: actorId,
-      approvers: req.payload.approvers,
-      approverProfiles: req.payload.approverProfiles,
-      affectedServices: req.payload.affectedServices,
-      affectedPaths: req.payload.affectedPaths,
-      affects: req.payload.affects ?? [],
-      constraints: engineConstraints,
-      quorum: req.payload.quorum,
-    });
-    const displayNames = principalDisplayMap(store.listPrincipals());
-    return {
-      decision: serializeDecisionForUi(decision, displayNames),
-      gateB: store.getLatestGateB(decision.id) ?? null,
-    };
-  });
-});
-
-resolver.define<{ decisionId: string }, unknown>('approveDecision', async (req) => {
-  const actorId = requireActorId(req);
-  return mutateStore(async (store) => {
-    const result = await store.approveDecision(req.payload.decisionId, actorId);
-    const displayNames = principalDisplayMap(store.listPrincipals());
-    return {
-      success: true,
-      ratified: result.ratified,
-      alreadyApproved: result.alreadyApproved ?? false,
-      decision: serializeDecisionForUi(result.decision, displayNames),
-    };
-  });
-});
-
-resolver.define<{ decisionId: string; reason: string }, unknown>(
-  'rejectDecision',
-  async (req) => {
-    const actorId = requireActorId(req);
-    return mutateStore(async (store) => {
-      const rejected = await store.rejectDecision(
-        req.payload.decisionId,
-        actorId,
-        req.payload.reason,
-      );
+  const mode = resolveMode(req.payload);
+  return mutateStore(
+    async (store) => {
+      store.registerHumanPrincipal(actorProfile.accountId, actorProfile.displayName);
+      const decision = await store.proposeDecision({
+        id: req.payload.id,
+        title: req.payload.title,
+        summary: req.payload.summary,
+        rationale: req.payload.rationale,
+        domain: req.payload.domain,
+        reversibility: req.payload.reversibility,
+        blastRadius: req.payload.blastRadius,
+        owner: ownerId,
+        ownerDisplayName:
+          ownerId === actorId ? actorProfile.displayName : req.payload.ownerDisplayName,
+        proposedBy: actorId,
+        approvers: req.payload.approvers,
+        approverProfiles: req.payload.approverProfiles,
+        affectedServices: req.payload.affectedServices,
+        affectedPaths: req.payload.affectedPaths,
+        affects: req.payload.affects ?? [],
+        constraints: engineConstraints,
+        quorum: req.payload.quorum,
+      });
       const displayNames = principalDisplayMap(store.listPrincipals());
       return {
-        success: true,
-        decision: serializeDecisionForUi(rejected, displayNames),
+        decision: serializeDecisionForUi(decision, displayNames),
+        gateB: store.getLatestGateB(decision.id) ?? null,
       };
-    });
+    },
+    6,
+    mode,
+  );
+});
+
+resolver.define<{ decisionId: string; mode?: WorkspaceDataMode }, unknown>(
+  'approveDecision',
+  async (req) => {
+    const mode = resolveMode(req.payload);
+    const actorId = requireActorId(req);
+    return mutateStore(
+      async (store) => {
+        const result = await store.approveDecision(req.payload.decisionId, actorId);
+        const displayNames = principalDisplayMap(store.listPrincipals());
+        return {
+          success: true,
+          ratified: result.ratified,
+          alreadyApproved: result.alreadyApproved ?? false,
+          decision: serializeDecisionForUi(result.decision, displayNames),
+        };
+      },
+      6,
+      mode,
+    );
   },
 );
 
-resolver.define<{ decisionId: string; reason: string }, unknown>(
+resolver.define<{ decisionId: string; reason: string; mode?: WorkspaceDataMode }, unknown>(
+  'rejectDecision',
+  async (req) => {
+    const mode = resolveMode(req.payload);
+    const actorId = requireActorId(req);
+    return mutateStore(
+      async (store) => {
+        const rejected = await store.rejectDecision(
+          req.payload.decisionId,
+          actorId,
+          req.payload.reason,
+        );
+        const displayNames = principalDisplayMap(store.listPrincipals());
+        return {
+          success: true,
+          decision: serializeDecisionForUi(rejected, displayNames),
+        };
+      },
+      6,
+      mode,
+    );
+  },
+);
+
+resolver.define<{ decisionId: string; reason: string; mode?: WorkspaceDataMode }, unknown>(
   'objectDecision',
   async (req) => {
+    const mode = resolveMode(req.payload);
     const actorId = requireActorId(req);
-    return mutateStore(async (store) => {
-      await store.objectDecision(req.payload.decisionId, actorId, req.payload.reason);
-      return { success: true };
-    });
+    return mutateStore(
+      async (store) => {
+        await store.objectDecision(req.payload.decisionId, actorId, req.payload.reason);
+        return { success: true };
+      },
+      6,
+      mode,
+    );
   },
 );
 
-resolver.define<{ decisionId: string; objectionId: string; resolutionNote: string }, unknown>(
-  'resolveObjection',
-  async (req) => {
-    const actorId = requireActorId(req);
-    return mutateStore(async (store) => {
+resolver.define<
+  { decisionId: string; objectionId: string; resolutionNote: string; mode?: WorkspaceDataMode },
+  unknown
+>('resolveObjection', async (req) => {
+  const mode = resolveMode(req.payload);
+  const actorId = requireActorId(req);
+  return mutateStore(
+    async (store) => {
       const updated = await store.resolveObjectionResolver(
         req.payload.decisionId,
         req.payload.objectionId,
@@ -852,21 +1257,29 @@ resolver.define<{ decisionId: string; objectionId: string; resolutionNote: strin
         success: true,
         decision: serializeDecisionForUi(updated, displayNames),
       };
-    });
+    },
+    6,
+    mode,
+  );
+});
+
+// As-of / temporal query resolver
+resolver.define<{ decisionId: string; at: string; mode?: WorkspaceDataMode }, unknown>(
+  'queryAsOf',
+  async (req) => {
+    const store = await readStore(resolveMode(req.payload));
+    return store.queryAsOfResolver(req.payload.decisionId, new Date(req.payload.at));
   },
 );
 
-// As-of / temporal query resolver
-resolver.define<{ decisionId: string; at: string }, unknown>('queryAsOf', async (req) => {
-  const store = await readStore();
-  return store.queryAsOfResolver(req.payload.decisionId, new Date(req.payload.at));
-});
-
 // Audit ledger resolver
-resolver.define<{ decisionId?: string }, unknown>('getAuditLedger', async (req) => {
-  const store = await readStore();
-  return store.getAuditLedger(req.payload?.decisionId);
-});
+resolver.define<{ decisionId?: string; mode?: WorkspaceDataMode }, unknown>(
+  'getAuditLedger',
+  async (req) => {
+    const store = await readStore(resolveMode(req.payload));
+    return store.getAuditLedger(req.payload?.decisionId);
+  },
+);
 
 // Phase 2: Bitbucket Pull Request Check & Portable Governance Snapshot Export
 resolver.define<
@@ -879,11 +1292,13 @@ resolver.define<
     destinationBranch?: string;
     unifiedDiff?: string;
     changedFiles?: string[];
+    mode?: WorkspaceDataMode;
   },
   unknown
 >('evaluatePullRequestDiff', async (req) => {
+  const mode = resolveMode(req.payload);
   const actorId = getOptionalActorId(req);
-  const store = await readStore();
+  const store = await readStore(mode);
   const res = evaluatePullRequestChange(store, {
     prId: req.payload.prId ?? 'PREVIEW',
     title: req.payload.title,
@@ -894,7 +1309,7 @@ resolver.define<
     unifiedDiff: req.payload.unifiedDiff,
     changedFiles: req.payload.changedFiles,
     actorId,
-    snapshotSource: 'Live Jira Governance Store',
+    snapshotSource: mode === 'demo' ? 'Demo Sandbox Store' : 'Connected Organisation Store',
     recordInLedger: false,
   });
 
@@ -906,9 +1321,9 @@ resolver.define<
   };
 });
 
-resolver.define('exportGovernanceSnapshot', async (req) => {
+resolver.define<{ mode?: WorkspaceDataMode }, unknown>('exportGovernanceSnapshot', async (req) => {
   const actorId = getOptionalActorId(req);
-  const store = await readStore();
+  const store = await readStore(resolveMode(req.payload));
   return exportGovernanceSnapshotBundle(store, actorId);
 });
 

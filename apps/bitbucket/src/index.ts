@@ -101,14 +101,11 @@ async function loadGovernanceStoreForRepo(
     }
   }
 
-  // 3. Zero-config [SAMPLE] baseline when neither repo file nor workspace snapshot exists
-  const sampleStore = new GovernanceEngineStore();
-  sampleStore.loadSampleData('system:bitbucket-bootstrap', new Date().toISOString());
-  return {
-    store: sampleStore,
-    snapshotSource:
-      '[SAMPLE] Archon-Deciso baseline decisions (no .archon-deciso/governance.json found in repo)',
-  };
+  // 3. Strict real-data boundary: NEVER silently fall back to [SAMPLE] fixtures in connected workspaces
+  throw new PrAnalysisFailure(
+    'unavailable',
+    'No .archon-deciso/governance.json snapshot exists in this repository and no workspace governance snapshot is configured in KVS. Export and commit .archon-deciso/governance.json from Archon-Deciso in Jira.',
+  );
 }
 
 function classifyFailure(err: unknown): {

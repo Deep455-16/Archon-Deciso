@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { rovo } from '@forge/bridge';
 import { useForge } from '../../hooks/ForgeProvider';
+import { ArchonLogo } from '../components/ArchonLogo';
 import { GateAResults } from '../components/GateAResults';
 import { IssueContext } from '../components/IssueContext';
 import { SHARED_STYLES, THEME } from '../theme/styles';
@@ -96,22 +97,7 @@ export function IssuePanelApp() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span
-            style={{
-              width: '20px',
-              height: '20px',
-              borderRadius: '5px',
-              background: 'linear-gradient(135deg, #6366F1 0%, #06B6D4 100%)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '10px',
-              fontWeight: 800,
-              color: '#FFFFFF',
-            }}
-          >
-            AD
-          </span>
+          <ArchonLogo variant="symbol" size={22} />
           <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: THEME.textPrimary }}>
             Archon-Deciso: Decision Intelligence
           </h2>

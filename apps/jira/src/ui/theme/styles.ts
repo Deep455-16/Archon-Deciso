@@ -1,5 +1,20 @@
 import type React from 'react';
 
+export type WorkspaceDataMode = 'connected' | 'demo';
+
+export type AppTab =
+  | 'home'
+  | 'rovo'
+  | 'graph'
+  | 'whatif'
+  | 'registry'
+  | 'history'
+  | 'approvals'
+  | 'governance'
+  | 'gate-a'
+  | 'jira'
+  | 'pr';
+
 export const THEME = {
   bgCanvas: 'var(--ad-bg-canvas, #090B10)',
   bgRail: 'var(--ad-bg-rail, #0D1017)',

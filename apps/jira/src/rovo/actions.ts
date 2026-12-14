@@ -43,41 +43,26 @@ export async function askTicket(p: { issueKey?: string }) {
     throw new Error('issueKey is required.');
   }
 
-  let subject: ChangeSubject | undefined;
-  let source: 'live-jira' | 'stored-sample' = 'live-jira';
-  try {
-    const issue = await fetchIssue(issueKey);
-    subject = {
-      id: issue.issueKey,
-      kind: 'jira_issue',
-      title: issue.summary,
-      description: issue.description,
-      status: issue.done ? 'done' : 'open',
-      labels: issue.labels,
-      componentNames: issue.components,
-      changedFiles: [],
-      isSample: false,
-      createdAt: issue.created,
-    };
-  } catch (err) {
-    // Only fall back when the store already holds an explicitly recorded subject (e.g. SAMPLE PAY-101)
-    const store = await readStore();
-    const existing =
-      store.listSubjects().find((s) => s.id === issueKey || s.id === `ISSUE:${issueKey}`) ??
-      undefined;
-    if (!existing) {
-      throw err;
-    }
-    subject = existing;
-    source = 'stored-sample';
-  }
+  const issue = await fetchIssue(issueKey);
+  const subject: ChangeSubject = {
+    id: issue.issueKey,
+    kind: 'jira_issue',
+    title: issue.summary,
+    description: issue.description,
+    status: issue.done ? 'done' : 'open',
+    ...(issue.projectKey ? { projectKey: issue.projectKey } : {}),
+    labels: issue.labels,
+    componentNames: issue.components,
+    changedFiles: [],
+    isSample: false,
+    createdAt: issue.created,
+  };
 
-  const finalSubject = subject;
   return mutateStore((store) => {
-    const result = store.evaluateChangeGateA(finalSubject, 'system:rovo', new Date().toISOString());
+    const result = store.evaluateChangeGateA(subject, 'system:rovo', new Date().toISOString());
     return {
       issueKey,
-      source,
+      source: 'live-jira' as const,
       verdict: result.effectiveVerdict,
       rawVerdict: result.overallVerdict,
       confidence: result.confidence,

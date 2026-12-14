@@ -85,6 +85,7 @@ interface RovoIntelligenceCenterProps {
   readonly graphData?: UiGraphData | undefined;
   readonly onOpenDecision: (decisionId: string) => void;
   readonly onOpenNewDecision: () => void;
+  readonly initialPrompt?: string | undefined;
   readonly onNavigate: (
     tab: 'home' | 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr',
   ) => void;
@@ -107,6 +108,7 @@ export function RovoIntelligenceCenter({
   onOpenDecision,
   onOpenNewDecision,
   onNavigate,
+  initialPrompt,
 }: RovoIntelligenceCenterProps) {
   const { invoke } = useForge();
   const [investigations, setInvestigations] = useState<PersistedInvestigation[]>([]);
@@ -117,7 +119,7 @@ export function RovoIntelligenceCenter({
   const [draftTitle, setDraftTitle] = useState('');
   const [draftFocusService, setDraftFocusService] = useState('');
   const [draftIssueKey, setDraftIssueKey] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialPrompt ?? '');
 
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [running, setRunning] = useState(false);
