@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/archon-deciso-symbol.png" alt="Archon-Deciso symbol" width="168">
+<img src="docs/archon-deciso-symbol.png" alt="Archon-Deciso symbol" width="168">
 
 # Archon-Deciso
 
