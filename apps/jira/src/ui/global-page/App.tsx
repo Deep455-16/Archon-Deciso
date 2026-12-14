@@ -140,7 +140,7 @@ export function App() {
     void loadDashboard();
     rovo
       .isEnabled()
-      .then((enabled) => setRovoEnabled(Boolean(enabled)))
+      .then((enabled: boolean) => setRovoEnabled(enabled))
       .catch(() => setRovoEnabled(false));
   }, [loadDashboard, mode]);
 
