@@ -3,6 +3,7 @@ import Button from '@atlaskit/button/new';
 import Lozenge, { type ThemeAppearance } from '@atlaskit/lozenge';
 import SectionMessage from '@atlaskit/section-message';
 import { token } from '@atlaskit/tokens';
+import { ArchonLogo } from './ArchonLogo';
 
 interface AboutTabProps {
   readonly onGoToDecisions: () => void;
@@ -56,7 +57,7 @@ export function AboutTab({ onGoToDecisions }: AboutTabProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: token('space.200', '16px') }}>
-      {/* Screen purpose + one primary action */}
+      {/* Screen purpose + emblem + one primary action */}
       <div
         style={{
           display: 'flex',
@@ -66,9 +67,12 @@ export function AboutTab({ onGoToDecisions }: AboutTabProps) {
           gap: token('space.150', '12px'),
         }}
       >
-        <p style={{ margin: 0, fontSize: '14px', color: token('color.text.subtle') }}>
-          Understand what Archon-Deciso checks, how verdicts work, and what its current limits are.
-        </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: token('space.150', '12px') }}>
+          <ArchonLogo variant="symbol" size={32} />
+          <p style={{ margin: 0, fontSize: '14px', color: token('color.text.subtle') }}>
+            Understand what Archon-Deciso checks, how verdicts work, and what its current limits are.
+          </p>
+        </div>
         <Button appearance="primary" onClick={onGoToDecisions}>
           Go to Decisions
         </Button>

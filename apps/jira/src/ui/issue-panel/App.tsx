@@ -8,6 +8,7 @@ import TextArea from '@atlaskit/textarea';
 import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
 import { formatShortDate, type UiException } from '../theme/styles';
+import { ArchonLogo } from '../components/ArchonLogo';
 import { presentVerdict, sanitizePlainSentence } from '../utils/plain-language';
 
 interface ClassificationItem {
@@ -225,8 +226,9 @@ export function IssuePanelApp() {
         </SectionMessage>
       )}
 
-      {/* 1. Verdict lozenge */}
+      {/* 1. Verdict lozenge + Archon-Deciso symbol */}
       <div style={{ display: 'flex', alignItems: 'center', gap: token('space.100', '8px'), flexWrap: 'wrap' }}>
+        <ArchonLogo variant="symbol" size={20} />
         <Lozenge appearance={verdict.appearance} isBold>
           {verdict.label}
         </Lozenge>

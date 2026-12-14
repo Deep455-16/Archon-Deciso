@@ -268,12 +268,11 @@ export function ExceptionManager({
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: THEME.textPrimary }}>
-            Time-Boxed Exceptions
-          </h2>
+          <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: THEME.textPrimary }}>
+            Temporary exceptions
+          </h3>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: THEME.textSecondary }}>
-            Two-step waiver governance: requests bind to your Jira account and require an independent
-            registered approver.
+            Follow up on unreviewed changes and time-boxed exceptions approved by a listed reviewer.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>

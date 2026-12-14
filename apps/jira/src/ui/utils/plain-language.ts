@@ -107,6 +107,25 @@ export function presentImpactScope(blastRadius: string): string {
   }
 }
 
+const ABBREVIATION_BEFORE_DOT = /(?:^|[\s(])(?:vs|e\.g|i\.e|etc|mr|mrs|ms|dr|prof|sr|jr|st|no|fig|approx|v\d+)$/i;
+
+function findSentenceEnd(text: string): number {
+  const regex = /[.!?](?:\s|$)/g;
+  let match: RegExpExecArray | null = regex.exec(text);
+  while (match !== null) {
+    const idx = match.index;
+    if (text[idx] === '.') {
+      const before = text.slice(0, idx);
+      if (ABBREVIATION_BEFORE_DOT.test(before)) {
+        match = regex.exec(text);
+        continue;
+      }
+    }
+    return idx;
+  }
+  return -1;
+}
+
 /**
  * Strips internal jargon (Gate A, Gate B, BM25, NOT_GOVERNED, etc.) from
  * user-facing sentences while preserving raw text inside collapsed Details.
@@ -130,7 +149,7 @@ export function sanitizePlainSentence(raw: unknown, fallback: string): string {
     .trim();
 
   if (!cleaned) return fallback;
-  const firstPeriod = cleaned.search(/[.!?](\s|$)/);
-  const sentence = firstPeriod >= 0 ? cleaned.slice(0, firstPeriod + 1) : `${cleaned}.`;
+  const firstEnd = findSentenceEnd(cleaned);
+  const sentence = firstEnd >= 0 ? cleaned.slice(0, firstEnd + 1) : `${cleaned}.`;
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }

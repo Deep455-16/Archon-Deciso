@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
 import { rovo } from '@forge/bridge';
+import Button from '@atlaskit/button/new';
+import Lozenge from '@atlaskit/lozenge';
+import SectionMessage from '@atlaskit/section-message';
+import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
 import {
   SHARED_STYLES,
-  statusBadgeStyle,
   THEME,
   type UiDecision,
   type UiGraphData,
 } from '../theme/styles';
+import { presentVerdict } from '../utils/plain-language';
 
 interface WhatIfSimulatorProps {
   readonly decisions: readonly UiDecision[];
@@ -120,10 +124,12 @@ export function WhatIfSimulator({
     }
   };
 
+  const formatPlainOutcome = (verdictCode: string) => presentVerdict(verdictCode, verdictCode);
+
   if (loading && decisions.length === 0) {
     return (
-      <div style={{ ...SHARED_STYLES['card'], padding: '48px', textAlign: 'center', color: THEME.textSecondary }}>
-        Loading What-If Simulation Studio...
+      <div style={{ ...SHARED_STYLES['card'], padding: '32px', textAlign: 'center', color: token('color.text.subtle') }}>
+        Loading impact checker...
       </div>
     );
   }
@@ -132,65 +138,36 @@ export function WhatIfSimulator({
     return (
       <div style={SHARED_STYLES['errorBanner']}>
         <p style={{ margin: '0 0 8px' }}>Error: {error}</p>
-        <button type="button" onClick={onRefresh} style={SHARED_STYLES['btnSecondary']}>
+        <Button appearance="default" onClick={onRefresh}>
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      {/* Explicit Hypothetical Disclaimer */}
-      <div
-        style={{
-          padding: '10px 14px',
-          borderRadius: '8px',
-          background: THEME.amberSoft,
-          border: '1px solid rgba(245, 158, 11, 0.35)',
-          color: THEME.amberText,
-          fontSize: '12px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '8px',
-        }}
-      >
-        <span>
-          <strong>HYPOTHETICAL SIMULATION SANDBOX:</strong> Results below never activate or mutate real architectural decisions in the register.
-        </span>
-        <div style={{ display: 'flex', gap: '6px' }}>
-          <button
-            type="button"
-            onClick={() => setMode('change')}
-            style={{
-              ...SHARED_STYLES['btnSecondary'],
-              padding: '5px 10px',
-              fontSize: '12px',
-              background: mode === 'change' ? THEME.accentSoft : THEME.bgSurface,
-              borderColor: mode === 'change' ? THEME.borderAccent : THEME.border,
-            }}
-          >
-            Simulate Proposed Change
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('decision')}
-            style={{
-              ...SHARED_STYLES['btnSecondary'],
-              padding: '5px 10px',
-              fontSize: '12px',
-              background: mode === 'decision' ? THEME.accentSoft : THEME.bgSurface,
-              borderColor: mode === 'decision' ? THEME.borderAccent : THEME.border,
-            }}
-          >
-            Simulate Decision Change
-          </button>
+    <div id="check-impact-section" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      <SectionMessage appearance="information">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <span>
+            <strong>Preview only:</strong> Checking impact never changes live decisions or creates Jira records.
+          </span>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <Button appearance={mode === 'change' ? 'primary' : 'subtle'} spacing="compact" onClick={() => setMode('change')}>
+              Test a proposed change
+            </Button>
+            <Button appearance={mode === 'decision' ? 'primary' : 'subtle'} spacing="compact" onClick={() => setMode('decision')}>
+              Test changing a decision
+            </Button>
+          </div>
         </div>
-      </div>
+      </SectionMessage>
 
-      {simError && <div style={SHARED_STYLES['errorBanner']}>{simError}</div>}
+      {simError && (
+        <SectionMessage appearance="error">
+          <p>{simError}</p>
+        </SectionMessage>
+      )}
 
       <div className="ad-responsive-2col">
         {/* Left: Scenario Controls */}
@@ -198,23 +175,23 @@ export function WhatIfSimulator({
           {mode === 'change' ? (
             <form onSubmit={handleSimulateChange} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: THEME.textPrimary }}>
-                  Simulate Hypothetical Engineering Change
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: token('color.text') }}>
+                  Check impact of a proposed change
                 </h3>
-                <button
-                  type="button"
+                <Button
+                  appearance="subtle"
+                  spacing="compact"
                   onClick={() => {
                     setChangeTitle('Introduce Redis caching in payment-processing-service');
                     setChangeService('payment-processing-service');
                     setChangePaths('services/payment-processing/cache.ts');
                   }}
-                  style={{ ...SHARED_STYLES['btnSecondary'], padding: '4px 10px', fontSize: '11px' }}
                 >
-                  Load Redis Preset
-                </button>
+                  Load Redis example
+                </Button>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <label style={SHARED_STYLES['label']}>Proposed Change Description *</label>
+                <label style={SHARED_STYLES['label']}>Proposed change description *</label>
                 <textarea
                   rows={3}
                   value={changeTitle}
@@ -224,7 +201,7 @@ export function WhatIfSimulator({
                 />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <label style={SHARED_STYLES['label']}>Target Service / Component</label>
+                <label style={SHARED_STYLES['label']}>Service</label>
                 <select
                   value={changeService}
                   onChange={(e) => setChangeService(e.target.value)}
@@ -237,7 +214,7 @@ export function WhatIfSimulator({
                 </select>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <label style={SHARED_STYLES['label']}>Changed File Paths (comma-separated, optional)</label>
+                <label style={SHARED_STYLES['label']}>Changed file paths (comma-separated, optional)</label>
                 <input
                   type="text"
                   value={changePaths}
@@ -246,10 +223,10 @@ export function WhatIfSimulator({
                   style={SHARED_STYLES['input']}
                 />
               </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button type="submit" disabled={running || !changeTitle.trim()} style={SHARED_STYLES['btnPrimary']}>
-                  {running ? 'Simulating...' : 'Run Gate A Simulation'}
-                </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <Button type="submit" appearance="primary" isDisabled={running || !changeTitle.trim()}>
+                  {running ? 'Checking...' : 'Check impact'}
+                </Button>
                 <button
                   type="button"
                   disabled={!changeTitle.trim()}
@@ -269,8 +246,8 @@ export function WhatIfSimulator({
             </form>
           ) : (
             <form onSubmit={handleSimulateDecision} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: THEME.textPrimary }}>
-                Simulate Decision Modification / Removal
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: token('color.text') }}>
+                Test changing or removing a decision
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <label style={SHARED_STYLES['label']}>Decision *</label>
@@ -286,33 +263,33 @@ export function WhatIfSimulator({
                 </select>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <label style={SHARED_STYLES['label']}>Simulation Operation</label>
+                <label style={SHARED_STYLES['label']}>What-if change</label>
                 <select
                   value={action}
                   onChange={(e) => setAction(e.target.value as 'remove' | 'modify')}
                   style={SHARED_STYLES['select']}
                 >
-                  <option value="remove">Remove / Archive decision</option>
-                  <option value="modify">Modify / Relax constraints</option>
+                  <option value="remove">Remove or archive decision</option>
+                  <option value="modify">Modify or relax rules</option>
                 </select>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <label style={SHARED_STYLES['label']}>Scenario Rationale *</label>
+                <label style={SHARED_STYLES['label']}>Reason for scenario *</label>
                 <textarea
                   rows={3}
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
-                  placeholder="Describe the hypothetical policy change..."
+                  placeholder="Describe the change you want to preview..."
                   style={SHARED_STYLES['input']}
                 />
               </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button type="submit" disabled={running || !decisionId || !summary.trim()} style={SHARED_STYLES['btnPrimary']}>
-                  {running ? 'Simulating...' : 'Simulate Blast Radius'}
-                </button>
-                <button
-                  type="button"
-                  disabled={!decisionId}
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <Button type="submit" appearance="primary" isDisabled={running || !decisionId || !summary.trim()}>
+                  {running ? 'Checking...' : 'Check impact'}
+                </Button>
+                <Button
+                  appearance="subtle"
+                  isDisabled={!decisionId}
                   onClick={() =>
                     void rovo.open({
                       type: 'forge',
@@ -321,55 +298,99 @@ export function WhatIfSimulator({
                       prompt: `Run a what-if simulation for ${action} on decision ${decisionId}. Explain which Jira issues flip verdict and downstream risks. Context: ${summary}`,
                     })
                   }
-                  style={SHARED_STYLES['btnSecondary']}
                 >
-                  Ask Rovo ↗
-                </button>
+                  Open in Rovo
+                </Button>
               </div>
             </form>
           )}
         </div>
 
-        {/* Right: Simulation Output */}
+        {/* Right: Preview Output */}
         <div style={SHARED_STYLES['card']}>
-          <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 700, color: THEME.textPrimary }}>
-            Hypothetical Outcome & Downstream Consequences
+          <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 600, color: token('color.text') }}>
+            Preview result and affected services
           </h3>
 
           {mode === 'change' ? (
             !changeResult ? (
-              <div style={{ padding: '32px', textAlign: 'center', fontSize: '13px', color: THEME.textMuted }}>
-                Enter a proposed engineering change on the left to preview applicable decisions, transitive graph paths, and recommendations.
+              <div style={{ padding: '32px', textAlign: 'center', fontSize: '13px', color: token('color.text.subtlest') }}>
+                Describe a proposed change on the left to see which decisions and connected services it touches.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '13px', color: THEME.textSecondary }}>Simulated Verdict:</span>
-                  <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(changeResult.evaluation.effectiveVerdict) }}>
-                    {changeResult.evaluation.effectiveVerdict}
-                  </span>
-                  <span style={{ fontSize: '12px', color: THEME.textMuted }}>
-                    ({changeResult.evaluation.confidence} confidence)
-                  </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '13px', color: token('color.text.subtle') }}>Preview outcome:</span>
+                  <Lozenge appearance={formatPlainOutcome(changeResult.evaluation.effectiveVerdict).appearance} isBold>
+                    {formatPlainOutcome(changeResult.evaluation.effectiveVerdict).label}
+                  </Lozenge>
                 </div>
 
                 {changeResult.downstreamDependents.length > 0 && (
-                  <div style={{ fontSize: '12px', color: THEME.textSecondary }}>
-                    <strong style={{ color: THEME.textPrimary }}>Affected Services:</strong>{' '}
+                  <div style={{ fontSize: '12px', color: token('color.text.subtle') }}>
+                    <strong style={{ color: token('color.text') }}>Connected services:</strong>{' '}
                     {changeResult.downstreamDependents
-                      .map((d) => `${d.serviceName} (${d.dependentCount} inbound dependent(s))`)
+                      .map((d) => `${d.serviceName} (${d.dependentCount} dependent(s))`)
                       .join(', ')}
                   </div>
                 )}
 
                 {changeResult.evaluation.classifications.length === 0 ? (
-                  <div style={{ fontSize: '12px', color: THEME.textMuted }}>
-                    No active decision rules conflict with or govern this hypothetical change.
+                  <div style={{ fontSize: '12px', color: token('color.text.subtlest') }}>
+                    No active decision rules conflict with this proposed change.
                   </div>
                 ) : (
-                  changeResult.evaluation.classifications.map((c, idx) => (
+                  changeResult.evaluation.classifications.map((c, idx) => {
+                    const meta = formatPlainOutcome(c.verdict);
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: THEME.bgInput,
+                          border: `1px solid ${THEME.border}`,
+                          fontSize: '12px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                          <code style={SHARED_STYLES['code']}>{c.decisionId}</code>
+                          <Lozenge appearance={meta.appearance} isBold>
+                            {meta.label}
+                          </Lozenge>
+                        </div>
+                        <div style={{ color: token('color.text'), marginBottom: '4px' }}>{c.explanation}</div>
+                        {c.recommendation && (
+                          <div style={{ color: token('color.text.brand') }}>Suggested next step: {c.recommendation}</div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )
+          ) : !decisionSimResult ? (
+            <div style={{ padding: '32px', textAlign: 'center', fontSize: '13px', color: token('color.text.subtlest') }}>
+              Select a decision to see which checked Jira issues or changes would change verdict.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ fontSize: '13px', color: token('color.text') }}>
+                <strong>{decisionSimResult.flippedCount}</strong> of{' '}
+                <strong>{decisionSimResult.totalSubjectsChecked}</strong> checked change(s) would change outcome if{' '}
+                <code>{decisionSimResult.targetDecisionId}</code> were changed.
+              </div>
+              {decisionSimResult.flips.length === 0 ? (
+                <div style={{ fontSize: '12px', color: token('color.text.subtlest') }}>
+                  No checked Jira issues would change outcome right now.
+                </div>
+              ) : (
+                decisionSimResult.flips.map((flip) => {
+                  const before = formatPlainOutcome(flip.beforeVerdict);
+                  const after = formatPlainOutcome(flip.afterVerdict);
+                  return (
                     <div
-                      key={idx}
+                      key={flip.subjectId}
                       style={{
                         padding: '10px 12px',
                         borderRadius: '8px',
@@ -378,54 +399,19 @@ export function WhatIfSimulator({
                         fontSize: '12px',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                        <code style={SHARED_STYLES['code']}>{c.decisionId}</code>
-                        <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(c.verdict) }}>{c.verdict}</span>
+                      <div style={{ fontWeight: 600, color: token('color.text') }}>
+                        {flip.subjectId} — {flip.subjectTitle}
                       </div>
-                      <div style={{ color: THEME.textPrimary, marginBottom: '4px' }}>{c.explanation}</div>
-                      {c.recommendation && (
-                        <div style={{ color: THEME.accentText }}>Recommendation: {c.recommendation}</div>
-                      )}
+                      <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <Lozenge appearance={before.appearance}>{before.label}</Lozenge>
+                        <span>→</span>
+                        <Lozenge appearance={after.appearance} isBold>
+                          {after.label}
+                        </Lozenge>
+                      </div>
                     </div>
-                  ))
-                )}
-              </div>
-            )
-          ) : !decisionSimResult ? (
-            <div style={{ padding: '32px', textAlign: 'center', fontSize: '13px', color: THEME.textMuted }}>
-              Select a decision and operation to compute which open Jira issues and changes flip verdict.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div style={{ fontSize: '13px', color: THEME.textPrimary }}>
-                <strong>{decisionSimResult.flippedCount}</strong> of{' '}
-                <strong>{decisionSimResult.totalSubjectsChecked}</strong> evaluated change(s) flip verdict under hypothetical{' '}
-                <code>{decisionSimResult.operation}</code> of <code>{decisionSimResult.targetDecisionId}</code>.
-              </div>
-              {decisionSimResult.flips.length === 0 ? (
-                <div style={{ fontSize: '12px', color: THEME.textMuted }}>
-                  No previously evaluated open subjects flip verdict yet (evaluate Jira tickets in the Issue Panel to populate open subjects).
-                </div>
-              ) : (
-                decisionSimResult.flips.map((flip) => (
-                  <div
-                    key={flip.subjectId}
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      background: THEME.bgInput,
-                      border: `1px solid ${THEME.border}`,
-                      fontSize: '12px',
-                    }}
-                  >
-                    <div style={{ fontWeight: 600, color: THEME.textPrimary }}>
-                      {flip.subjectId} — {flip.subjectTitle}
-                    </div>
-                    <div style={{ marginTop: '4px', color: THEME.textSecondary }}>
-                      {flip.beforeVerdict} → <strong style={{ color: THEME.cyan }}>{flip.afterVerdict}</strong>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

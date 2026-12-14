@@ -37,6 +37,72 @@ interface NewDecisionModalProps {
   readonly onCreated: (decisionId: string) => void;
 }
 
+const DEMO_DECISION_TEMPLATES: ReadonlyArray<{
+  readonly label: string;
+  readonly title: string;
+  readonly statement: string;
+  readonly rationale: string;
+  readonly domain: string;
+  readonly services: readonly string[];
+  readonly paths: readonly string[];
+  readonly constraint: ConstraintDraft;
+}> = [
+  {
+    label: '[DEMO] Forbid Redis in payments',
+    title: '[DEMO] Forbid Redis in payment services',
+    statement:
+      'Payment services must not introduce Redis or ioredis as an external cache or session dependency.',
+    rationale: 'Keep transactional payment state inside PostgreSQL without cache split-brain.',
+    domain: 'payments',
+    services: ['payment-processing-service', 'ledger-service'],
+    paths: ['services/payment-processing/**', 'services/ledger/**'],
+    constraint: {
+      id: 'CONST-1',
+      polarity: 'forbid',
+      targetKind: 'package',
+      termsText: 'redis, ioredis',
+      pattern: 'ioredis',
+      recommendation: 'Use PostgreSQL advisory locks or unlogged tables instead.',
+    },
+  },
+  {
+    label: '[DEMO] Require PostgreSQL ledger',
+    title: '[DEMO] Require PostgreSQL for ledger storage',
+    statement:
+      'Core ledger services must persist transactions in PostgreSQL and must not introduce MongoDB or MySQL.',
+    rationale: 'Preserves strict ACID isolation and serializable ledger guarantees.',
+    domain: 'data',
+    services: ['ledger-service'],
+    paths: ['services/ledger/**'],
+    constraint: {
+      id: 'CONST-1',
+      polarity: 'forbid',
+      targetKind: 'technology',
+      termsText: 'mongodb, mongoose, mysql',
+      pattern: 'mongodb',
+      recommendation: 'Keep primary ledger storage on PostgreSQL.',
+    },
+  },
+  {
+    label: '[DEMO] Require mTLS on gateway',
+    title: '[DEMO] Require OAuth2 and mTLS on service APIs',
+    statement:
+      'API gateway routes must enforce OAuth2 and mTLS and must not allow plaintext or unauthenticated calls.',
+    rationale: 'Prevents unauthenticated lateral traffic across service boundaries.',
+    domain: 'security',
+    services: ['api-gateway'],
+    paths: ['services/gateway/**'],
+    constraint: {
+      id: 'CONST-1',
+      polarity: 'forbid',
+      targetKind: 'practice',
+      termsText: 'plaintext, unauthenticated',
+      pattern: 'unauthenticated',
+      recommendation: 'Require OAuth2 bearer validation and mTLS client certificates.',
+    },
+  },
+];
+
 export function NewDecisionModal({
   actor,
   graphData,
@@ -155,6 +221,19 @@ export function NewDecisionModal({
   const removeConstraint = (index: number) => {
     if (constraints.length <= 1) return;
     setConstraints((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const applyDemoTemplate = (templateIndex: number) => {
+    const tpl = DEMO_DECISION_TEMPLATES[templateIndex];
+    if (!tpl) return;
+    setTitle(tpl.title);
+    setStatement(tpl.statement);
+    setRationale(tpl.rationale);
+    setDomain(tpl.domain);
+    setAffectedServices([...tpl.services]);
+    setAffectedPaths([...tpl.paths]);
+    setConstraints([tpl.constraint]);
+    setErrors({});
   };
 
   const validateAll = (): Record<string, string> => {
@@ -325,6 +404,37 @@ export function NewDecisionModal({
             >
               {step === 1 && (
                 <>
+                  <div
+                    style={{
+                      padding: token('space.150', '12px'),
+                      borderRadius: token('radius.small', '4px'),
+                      background: token('elevation.surface.sunken'),
+                      border: `1px solid ${token('color.border')}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: token('space.100', '8px'),
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <Lozenge appearance="moved">DEMO</Lozenge>
+                      <span style={{ fontSize: '12px', fontWeight: 600, color: token('color.text') }}>
+                        Prefill with a demo decision template
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {DEMO_DECISION_TEMPLATES.map((tpl, idx) => (
+                        <Button
+                          key={tpl.label}
+                          appearance="subtle"
+                          spacing="compact"
+                          onClick={() => applyDemoTemplate(idx)}
+                        >
+                          {tpl.label}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <label htmlFor="nd-title" style={fieldLabelStyle}>
                       Decision title *

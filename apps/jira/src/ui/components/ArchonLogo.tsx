@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
+import { token } from '@atlaskit/tokens';
 import fullLogoUrl from '../assets/archon-deciso-logo-full.jpg';
 import symbolLogoUrl from '../assets/archon-deciso-symbol.jpg';
-import { THEME } from '../theme/styles';
 
 interface ArchonLogoProps {
   readonly variant?: 'full' | 'symbol';
@@ -50,13 +50,14 @@ export function ArchonLogo({
         width: `${size}px`,
         height: `${size}px`,
         borderRadius: variant === 'full' ? '14px' : '8px',
-        background: '#000000',
-        border: '1px solid rgba(139, 92, 246, 0.38)',
+        background: '#05060B',
+        border: `1px solid ${token('color.border')}`,
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
         padding: variant === 'full' ? '4px' : '2px',
+        boxShadow: '0 1px 3px rgba(9, 30, 66, 0.16)',
         flexShrink: 0,
       }}
     >
@@ -88,7 +89,7 @@ export function ArchonLogo({
           style={{
             fontSize: '14px',
             fontWeight: 700,
-            color: THEME.textPrimary,
+            color: token('color.text'),
             whiteSpace: 'nowrap',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -100,7 +101,7 @@ export function ArchonLogo({
           <span
             style={{
               fontSize: '11px',
-              color: THEME.textMuted,
+              color: token('color.text.subtle'),
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',

@@ -532,7 +532,7 @@ describe('Final Cross-Verification: Connected Scenarios, Decisions History & Def
     });
     fireEvent.click(screen.getByRole('tab', { name: /Approvals/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Approval Center \(1 decisions/i)).toBeInTheDocument();
+      expect(screen.getByText('Waiting for you')).toBeInTheDocument();
       expect(screen.getByText('Real Connected Proposal')).toBeInTheDocument();
     });
 

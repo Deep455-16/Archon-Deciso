@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { rovo } from '@forge/bridge';
+import Button from '@atlaskit/button/new';
+import Lozenge from '@atlaskit/lozenge';
+import SectionMessage from '@atlaskit/section-message';
+import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
 import {
   formatShortDate,
@@ -610,62 +614,52 @@ export function RovoIntelligenceCenter({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span
-                style={{
-                  ...SHARED_STYLES['badge'],
-                  background: THEME.accentSoft,
-                  color: THEME.accentText,
-                  border: `1px solid ${THEME.borderAccent}`,
-                }}
-              >
-                Rovo Intelligence Center
-              </span>
-              <span
-                style={{
-                  ...SHARED_STYLES['badge'],
-                  background: rovoEnabled === false ? THEME.amberSoft : THEME.emeraldSoft,
-                  color: rovoEnabled === false ? THEME.amberText : THEME.emeraldText,
-                }}
-              >
+              <Lozenge appearance="default">Rule-based lookup (not Rovo AI)</Lozenge>
+              <Lozenge appearance={rovoEnabled === false ? 'moved' : 'success'}>
                 {rovoEnabled === null
                   ? 'Checking Rovo...'
                   : rovoEnabled
-                    ? 'Rovo Agent Connected (10 Actions)'
-                    : 'Rovo Chat Disabled on Site (Deterministic Engine Active)'}
-              </span>
+                    ? 'Rovo available on site'
+                    : 'Rovo Chat disabled on site'}
+              </Lozenge>
             </div>
-            <h2 style={{ margin: '8px 0 4px', fontSize: '20px', fontWeight: 700, color: THEME.textPrimary, display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h2 style={{ margin: '8px 0 4px', fontSize: '18px', fontWeight: 600, color: token('color.text'), display: 'flex', alignItems: 'center', gap: '10px' }}>
               <ArchonLogo variant="symbol" size={26} />
               <span>
-              {activeInvestigation
-                ? activeInvestigation.title
-                : `Hello, ${actor.displayName.split(' ')[0] || 'Engineer'} — Start New Investigation`}
+                {activeInvestigation
+                  ? activeInvestigation.title
+                  : `Ask about decisions — ${actor.displayName.split(' ')[0] || 'Engineer'}`}
               </span>
             </h2>
-            <p style={{ margin: 0, fontSize: '13px', color: THEME.textSecondary }}>
-              Deterministic graph & Gate A reasoning runs first against {decisions.length} persisted decisions; follow-ups preserve thread context and launch Atlassian Rovo Chat anytime.
+            <p style={{ margin: 0, fontSize: '13px', color: token('color.text.subtle') }}>
+              Ask questions using your {decisions.length} recorded decision(s) and service map, or open Rovo for conversational AI.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             {!isNewDraftMode && (
-              <button type="button" onClick={handleStartNew} style={SHARED_STYLES['btnSecondary']}>
-                + New Thread
-              </button>
+              <Button appearance="subtle" onClick={handleStartNew}>
+                + New thread
+              </Button>
             )}
-            <button
-              type="button"
+            <Button
+              appearance="primary"
               onClick={() =>
                 void openInRovoChat(
                   latestTurn?.result.rovoPrompt ??
                     'Summarize active architectural decisions and pending governance reviews in Archon-Deciso.',
                 )
               }
-              style={SHARED_STYLES['btnSecondary']}
             >
-              Open Rovo Agent Chat ↗
-            </button>
+              Open in Rovo
+            </Button>
           </div>
         </div>
+
+        <SectionMessage appearance="information">
+          <p>
+            <strong>Rule-based answers below:</strong> Quick lookups inside this tab come deterministically from your stored decisions and dependency map (not from an LLM). Click <strong>Open in Rovo</strong> for AI conversation.
+          </p>
+        </SectionMessage>
 
         {errorMsg && <div style={SHARED_STYLES['errorBanner']}>{errorMsg}</div>}
         {rovoNotice && <div style={SHARED_STYLES['errorBanner']}>{rovoNotice}</div>}

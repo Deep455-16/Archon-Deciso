@@ -110,11 +110,11 @@ export function GateAEvaluatorView({
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: THEME.textPrimary }}>
-            Gate A — Deterministic Change Policy Evaluation
-          </h2>
+          <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: THEME.textPrimary }}>
+            Check a Jira issue or proposed change
+          </h3>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: THEME.textSecondary }}>
-            Evaluate a real Jira issue (live REST v3 lookup + ledger record) or preflight a proposed engineering change against active architectural constraints and transitive dependencies.
+            Check an existing Jira issue key or test a proposed change description against approved decisions and connected services.
           </p>
         </div>
 

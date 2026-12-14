@@ -450,6 +450,10 @@ describe('Real Phase 1 UI Components', () => {
     fireEvent.click(screen.getByText('Try with sample data'));
     fireEvent.click(screen.getByRole('tab', { name: 'Impact' }));
     await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /Jira issue & PR diff check/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('tab', { name: /Jira issue & PR diff check/i }));
+    await waitFor(() => {
       expect(screen.getByText('Run Advisory PR Decision Check')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByText('Load [SAMPLE] ioredis fixture'));
@@ -573,7 +577,7 @@ describe('Real Phase 1 UI Components', () => {
     // Click "+ New" in Investigation sidebar -> MUST switch to clean New Draft Mode (NOT stay on old turn!)
     fireEvent.click(screen.getByTestId('new-investigation-btn'));
     await waitFor(() => {
-      expect(screen.getByText(/Start New Investigation/i)).toBeInTheDocument();
+      expect(screen.getByText(/Ask about decisions/i)).toBeInTheDocument();
       expect(screen.getByText('Suggested Engineering Investigations')).toBeInTheDocument();
       expect(
         screen.queryByText('Retrieved 3 governing decision(s) across 1 matched service(s).'),

@@ -1,14 +1,19 @@
 import React, { useMemo, useState } from 'react';
+import Button from '@atlaskit/button/new';
+import EmptyState from '@atlaskit/empty-state';
+import Lozenge from '@atlaskit/lozenge';
+import SectionMessage from '@atlaskit/section-message';
+import Textfield from '@atlaskit/textfield';
+import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
 import {
   formatShortDate,
   SHARED_STYLES,
-  statusBadgeStyle,
-  THEME,
   type UiActor,
   type UiDecision,
   type UiException,
 } from '../theme/styles';
+import { presentDecisionStatus, sanitizePlainSentence } from '../utils/plain-language';
 
 interface ApprovalCenterProps {
   readonly actor: UiActor;
@@ -47,39 +52,42 @@ export function ApprovalCenter({
 
   const canActorApproveDecision = (d: UiDecision): { allowed: boolean; reason: string } => {
     if (!actor.accountId) {
-      return { allowed: false, reason: 'Authenticated Jira account required.' };
+      return { allowed: false, reason: 'Sign in with Jira to review approvals.' };
     }
     if (d.owner === actor.accountId || d.proposedBy === actor.accountId) {
-      return { allowed: false, reason: 'Self-approval blocked: proposer/owner cannot approve.' };
+      return {
+        allowed: false,
+        reason: 'You proposed or own this decision, so another reviewer must sign off.',
+      };
     }
     const approvers = d.approvers ?? [];
     if (!approvers.includes(actor.accountId)) {
-      return { allowed: false, reason: 'Your Jira account is not listed as an approver.' };
+      return { allowed: false, reason: 'Assigned to other listed approvers on this decision.' };
     }
     if ((d.review?.approvals ?? []).includes(actor.accountId)) {
-      return { allowed: false, reason: 'You already recorded an approval vote.' };
+      return { allowed: false, reason: 'You already signed off on this proposal.' };
     }
-    return { allowed: true, reason: 'Authorized approver' };
+    return { allowed: true, reason: 'Waiting for your sign-off' };
   };
 
   const canActorDecideException = (ex: UiException): { allowed: boolean; reason: string } => {
     if (!actor.accountId) {
-      return { allowed: false, reason: 'Authenticated Jira account required.' };
+      return { allowed: false, reason: 'Sign in with Jira to review exceptions.' };
     }
     if (ex.requestedBy === actor.accountId) {
-      return { allowed: false, reason: 'Self-approval blocked: requester cannot approve.' };
+      return { allowed: false, reason: 'Requesters cannot approve their own exception.' };
     }
     const gov = decisionMap.get(ex.decisionId);
     if (gov) {
       if (gov.owner === actor.accountId || gov.proposedBy === actor.accountId) {
-        return { allowed: false, reason: 'Decision owner/proposer cannot approve exception.' };
+        return { allowed: false, reason: 'Decision owner cannot approve this exception.' };
       }
       const approvers = gov.approvers ?? [];
       if (approvers.length > 0 && !approvers.includes(actor.accountId)) {
-        return { allowed: false, reason: 'Only registered approvers on the decision may approve.' };
+        return { allowed: false, reason: 'Assigned to listed approvers of the decision.' };
       }
     }
-    return { allowed: true, reason: 'Authorized reviewer' };
+    return { allowed: true, reason: 'Waiting for your sign-off' };
   };
 
   const handleApproveDecision = async (decisionId: string) => {
@@ -90,8 +98,8 @@ export function ApprovalCenter({
       setFeedback({
         kind: 'success',
         text: res.ratified
-          ? `Decision ${decisionId} ratified and activated in Gate A.`
-          : `Approval recorded on ${decisionId}. Awaiting remaining quorum votes.`,
+          ? `Decision ${decisionId} is now approved and active.`
+          : `Your approval for ${decisionId} was recorded. Waiting for remaining approvers.`,
       });
       onRefresh();
     } catch (err) {
@@ -113,7 +121,7 @@ export function ApprovalCenter({
     setFeedback(null);
     try {
       await invoke('rejectDecision', { decisionId, reason: rejectDecisionReason.trim() });
-      setFeedback({ kind: 'success', text: `Proposal ${decisionId} rejected (Reversed).` });
+      setFeedback({ kind: 'success', text: `Proposal ${decisionId} was rejected.` });
       setRejectingDecisionId(null);
       setRejectDecisionReason('');
       onRefresh();
@@ -131,11 +139,8 @@ export function ApprovalCenter({
     setBusyKey(`exc:${exceptionId}`);
     setFeedback(null);
     try {
-      await invoke('approveException', {
-        exceptionId,
-        note: 'Approved via Approval Center',
-      });
-      setFeedback({ kind: 'success', text: `Exception ${exceptionId} approved and activated.` });
+      await invoke('approveException', { exceptionId });
+      setFeedback({ kind: 'success', text: `Temporary exception ${exceptionId} approved.` });
       onRefresh();
     } catch (err) {
       setFeedback({
@@ -149,7 +154,7 @@ export function ApprovalCenter({
 
   const handleRejectException = async (exceptionId: string) => {
     if (rejectExceptionReason.trim().length < 5) {
-      setFeedback({ kind: 'error', text: 'Exception rejection reason must be at least 5 characters.' });
+      setFeedback({ kind: 'error', text: 'Rejection reason must be at least 5 characters.' });
       return;
     }
     setBusyKey(`exc-rej:${exceptionId}`);
@@ -159,7 +164,7 @@ export function ApprovalCenter({
         exceptionId,
         reason: rejectExceptionReason.trim(),
       });
-      setFeedback({ kind: 'success', text: `Exception ${exceptionId} rejected.` });
+      setFeedback({ kind: 'success', text: `Exception request ${exceptionId} rejected.` });
       setRejectingExceptionId(null);
       setRejectExceptionReason('');
       onRefresh();
@@ -173,277 +178,321 @@ export function ApprovalCenter({
     }
   };
 
+  const actionableDecisions = pendingDecisions.filter((d) => canActorApproveDecision(d).allowed);
+  const otherDecisions = pendingDecisions.filter((d) => !canActorApproveDecision(d).allowed);
+  const actionableExceptions = pendingExceptions.filter((ex) => canActorDecideException(ex).allowed);
+  const otherExceptions = pendingExceptions.filter((ex) => !canActorDecideException(ex).allowed);
+
+  const cardStyle: React.CSSProperties = {
+    border: `1px solid ${token('color.border')}`,
+    borderRadius: token('radius.small', '4px'),
+    background: token('elevation.surface.raised'),
+    padding: token('space.200', '16px'),
+    display: 'flex',
+    flexDirection: 'column',
+    gap: token('space.150', '12px'),
+  };
+
+  const rowStyle: React.CSSProperties = {
+    border: `1px solid ${token('color.border')}`,
+    borderRadius: token('radius.small', '4px'),
+    background: token('elevation.surface.sunken'),
+    padding: token('space.150', '12px'),
+    display: 'flex',
+    flexDirection: 'column',
+    gap: token('space.100', '8px'),
+  };
+
+  const renderDecisionRow = (d: UiDecision) => {
+    const auth = canActorApproveDecision(d);
+    const statusMeta = presentDecisionStatus(d.status);
+    const approvalsCount = d.review?.approvals.length ?? 0;
+    const quorum = d.review?.quorum ?? 1;
+    const unresolvedObjections = (d.review?.objections ?? []).filter((o) => !o.resolved).length;
+    const isSampleRow = d.isSample === true || mode === 'demo';
+
+    return (
+      <div key={d.id} style={rowStyle}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <code style={SHARED_STYLES['code']}>{d.id}</code>
+              <strong style={{ fontSize: '14px', color: token('color.text') }}>{d.title}</strong>
+              <Lozenge appearance={statusMeta.appearance} isBold>
+                {statusMeta.label}
+              </Lozenge>
+              {isSampleRow && <Lozenge appearance="moved">SAMPLE</Lozenge>}
+              {unresolvedObjections > 0 && (
+                <Lozenge appearance="removed">
+                  {unresolvedObjections} open concern{unresolvedObjections === 1 ? '' : 's'}
+                </Lozenge>
+              )}
+            </div>
+            <div style={{ fontSize: '12px', color: token('color.text.subtle') }}>
+              {sanitizePlainSentence(d.statement ?? d.summary, 'Proposed decision rule.')}
+            </div>
+            <div style={{ fontSize: '12px', color: token('color.text.subtlest') }}>
+              Owner: {d.ownerDisplayName ?? d.owner} · Domain: {d.domain} · Sign-offs: {approvalsCount}/{quorum} · Created {formatShortDate(d.createdAt)}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <Button appearance="subtle" onClick={() => onOpenDecision(d.id)}>
+              View details
+            </Button>
+            <Button
+              appearance="primary"
+              isDisabled={!auth.allowed || busyKey !== null}
+              onClick={() => void handleApproveDecision(d.id)}
+            >
+              {busyKey === `dec:${d.id}` ? 'Approving...' : 'Approve'}
+            </Button>
+            {auth.allowed && (
+              <Button
+                appearance="danger"
+                isDisabled={busyKey !== null}
+                onClick={() => {
+                  setRejectingDecisionId(rejectingDecisionId === d.id ? null : d.id);
+                  setRejectDecisionReason('');
+                }}
+              >
+                Reject
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div
+          style={{
+            fontSize: '12px',
+            color: auth.allowed ? token('color.text.success') : token('color.text.subtle'),
+          }}
+        >
+          {auth.reason}
+        </div>
+
+        {rejectingDecisionId === d.id && (
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ flex: 1, minWidth: '220px' }}>
+              <Textfield
+                aria-label="Decision rejection reason"
+                value={rejectDecisionReason}
+                onChange={(e) => setRejectDecisionReason((e.target as HTMLInputElement).value)}
+                placeholder="Reason for rejecting (at least 5 characters)..."
+              />
+            </div>
+            <Button
+              appearance="danger"
+              isDisabled={busyKey !== null}
+              onClick={() => void handleRejectDecision(d.id)}
+            >
+              Confirm reject
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderExceptionRow = (ex: UiException) => {
+    const auth = canActorDecideException(ex);
+    const isSampleRow = mode === 'demo';
+    return (
+      <div key={ex.id} style={rowStyle}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <code style={SHARED_STYLES['code']}>{ex.id}</code>
+              <strong style={{ fontSize: '14px', color: token('color.text') }}>
+                Temporary exception for {ex.subjectId} ({ex.decisionId})
+              </strong>
+              <Lozenge appearance="inprogress" isBold>
+                Waiting for approval
+              </Lozenge>
+              {isSampleRow && <Lozenge appearance="moved">SAMPLE</Lozenge>}
+            </div>
+            <div style={{ fontSize: '13px', color: token('color.text.subtle') }}>{ex.reason}</div>
+            <div style={{ fontSize: '12px', color: token('color.text.subtlest') }}>
+              Expires {formatShortDate(ex.expiresAt)}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <Button appearance="subtle" onClick={() => onOpenDecision(ex.decisionId)}>
+              View {ex.decisionId}
+            </Button>
+            <Button
+              appearance="primary"
+              isDisabled={!auth.allowed || busyKey !== null}
+              onClick={() => void handleApproveException(ex.id)}
+            >
+              {busyKey === `exc:${ex.id}` ? 'Approving...' : 'Approve exception'}
+            </Button>
+            {auth.allowed && (
+              <Button
+                appearance="danger"
+                isDisabled={busyKey !== null}
+                onClick={() => {
+                  setRejectingExceptionId(rejectingExceptionId === ex.id ? null : ex.id);
+                  setRejectExceptionReason('');
+                }}
+              >
+                Reject exception
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div
+          style={{
+            fontSize: '12px',
+            color: auth.allowed ? token('color.text.success') : token('color.text.subtle'),
+          }}
+        >
+          {auth.reason}
+        </div>
+
+        {rejectingExceptionId === ex.id && (
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ flex: 1, minWidth: '220px' }}>
+              <Textfield
+                aria-label="Exception rejection reason"
+                value={rejectExceptionReason}
+                onChange={(e) => setRejectExceptionReason((e.target as HTMLInputElement).value)}
+                placeholder="Reason for rejecting exception (at least 5 characters)..."
+              />
+            </div>
+            <Button
+              appearance="danger"
+              isDisabled={busyKey !== null}
+              onClick={() => void handleRejectException(ex.id)}
+            >
+              Confirm reject
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: token('space.200', '16px') }}>
+      {/* Screen purpose + one primary action */}
       <div
         style={{
-          ...SHARED_STYLES['card'],
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '12px',
+          gap: token('space.150', '12px'),
         }}
       >
-        <div>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: THEME.textPrimary }}>
-            Approval Center ({pendingDecisions.length} decisions · {pendingExceptions.length} exceptions)
-          </h2>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: THEME.textSecondary }}>
-            Backend-enforced quorum governance for {mode === 'demo' ? 'Demo Sandbox [SAMPLE]' : 'Connected Organisation'} proposals and time-boxed waivers. Self-approval is always rejected.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button type="button" onClick={onRefresh} style={SHARED_STYLES['btnSecondary']}>
-            Refresh Queue
-          </button>
-          <button type="button" onClick={onOpenNewDecision} style={SHARED_STYLES['btnPrimary']}>
-            + Propose Decision
-          </button>
-        </div>
+        <p style={{ margin: 0, fontSize: '14px', color: token('color.text.subtle') }}>
+          Review decisions and temporary exceptions waiting for your sign-off.
+        </p>
+        <Button appearance="primary" onClick={onOpenNewDecision}>
+          Create decision
+        </Button>
       </div>
 
       {feedback && (
-        <div
-          role={feedback.kind === 'error' ? 'alert' : 'status'}
-          style={
-            feedback.kind === 'error'
-              ? SHARED_STYLES['errorBanner']
-              : SHARED_STYLES['successBanner']
-          }
-        >
-          {feedback.text}
-        </div>
+        <SectionMessage appearance={feedback.kind === 'success' ? 'success' : 'error'}>
+          <p>{feedback.text}</p>
+        </SectionMessage>
       )}
 
-      {/* Pending Decision Proposals */}
-      <section style={SHARED_STYLES['card']}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: THEME.textPrimary }}>
-            Decision Proposals Awaiting Quorum ({pendingDecisions.length})
-          </h3>
+      {pendingDecisions.length === 0 && pendingExceptions.length === 0 ? (
+        <EmptyState
+          header="Nothing waiting for approval"
+          description="New decision proposals and temporary exception requests will appear here when they need a reviewer to sign off."
+          primaryAction={
+            <Button appearance="primary" onClick={onOpenNewDecision}>
+              Create decision
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          {/* Section 1: Waiting for signed-in user */}
+          <section style={cardStyle}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: token('color.text') }}>
+                Waiting for you
+              </h2>
+              <Lozenge appearance="inprogress">
+                {actionableDecisions.length + actionableExceptions.length}
+              </Lozenge>
+            </div>
+            {actionableDecisions.length === 0 && actionableExceptions.length === 0 ? (
+              <p style={{ margin: 0, fontSize: '13px', color: token('color.text.subtlest') }}>
+                No pending decisions or exceptions are assigned to your Jira account right now.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: token('space.100', '8px') }}>
+                {actionableDecisions.map(renderDecisionRow)}
+                {actionableExceptions.map(renderExceptionRow)}
+              </div>
+            )}
+          </section>
+
+          {/* Section 2: Waiting on other reviewers */}
+          {(otherDecisions.length > 0 || otherExceptions.length > 0) && (
+            <section style={cardStyle}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: token('color.text') }}>
+                  Waiting on other reviewers
+                </h2>
+                <Lozenge appearance="default">
+                  {otherDecisions.length + otherExceptions.length}
+                </Lozenge>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: token('space.100', '8px') }}>
+                {otherDecisions.map(renderDecisionRow)}
+                {otherExceptions.map(renderExceptionRow)}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      <details
+        style={{
+          border: `1px solid ${token('color.border')}`,
+          borderRadius: token('radius.small', '4px'),
+          padding: token('space.150', '12px'),
+          background: token('elevation.surface.sunken'),
+          fontSize: '12px',
+          color: token('color.text.subtle'),
+        }}
+      >
+        <summary style={{ cursor: 'pointer', fontWeight: 600, color: token('color.text') }}>
+          Details
+        </summary>
+        <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <div>
+            Backend authorization checks your authenticated Jira <code>accountId</code> and blocks self-approval by owners, proposers, and exception requesters.
+          </div>
+          <div>
+            Pending totals: {pendingDecisions.length} decision proposal(s) and {pendingExceptions.length} exception request(s).
+          </div>
         </div>
-
-        {pendingDecisions.length === 0 ? (
-          <div style={{ fontSize: '13px', color: THEME.textMuted, padding: '12px 0' }}>
-            No architectural decision proposals are currently awaiting approval in {mode === 'demo' ? 'Demo Sandbox' : 'Connected Organisation'} mode.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {pendingDecisions.map((d) => {
-              const auth = canActorApproveDecision(d);
-              const approvalsCount = d.review?.approvals.length ?? 0;
-              const quorum = d.review?.quorum ?? 1;
-              const unresolvedObjections = (d.review?.objections ?? []).filter((o) => !o.resolved).length;
-              return (
-                <div
-                  key={d.id}
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: `1px solid ${THEME.border}`,
-                    background: THEME.bgInput,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={SHARED_STYLES['code']}>{d.id}</span>
-                        <strong style={{ fontSize: '14px', color: THEME.textPrimary }}>{d.title}</strong>
-                        <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(d.status) }}>
-                          {d.status}
-                        </span>
-                        <span style={SHARED_STYLES['badge']}>
-                          Quorum {approvalsCount}/{quorum}
-                        </span>
-                        {unresolvedObjections > 0 && (
-                          <span style={{ ...SHARED_STYLES['badge'], background: THEME.redSoft, color: THEME.redText }}>
-                            {unresolvedObjections} unresolved objection(s)
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ marginTop: '4px', fontSize: '12px', color: THEME.textSecondary }}>
-                        Owner: {d.ownerDisplayName ?? d.owner} · Domain: {d.domain} · Created: {formatShortDate(d.createdAt)}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => onOpenDecision(d.id)}
-                        style={SHARED_STYLES['btnSecondary']}
-                      >
-                        Inspect
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!auth.allowed || busyKey !== null}
-                        title={auth.reason}
-                        onClick={() => void handleApproveDecision(d.id)}
-                        style={{
-                          ...SHARED_STYLES['btnPrimary'],
-                          opacity: auth.allowed ? 1 : 0.5,
-                          cursor: auth.allowed ? 'pointer' : 'not-allowed',
-                        }}
-                      >
-                        {busyKey === `dec:${d.id}` ? 'Approving...' : 'Approve'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() => {
-                          setRejectingDecisionId(rejectingDecisionId === d.id ? null : d.id);
-                          setRejectDecisionReason('');
-                        }}
-                        style={SHARED_STYLES['btnDanger']}
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </div>
-
-                  <div style={{ fontSize: '11px', color: auth.allowed ? THEME.emeraldText : THEME.amberText }}>
-                    Authorization check ({actor.accountId ?? 'anonymous'}): {auth.reason}
-                  </div>
-
-                  {rejectingDecisionId === d.id && (
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                      <input
-                        type="text"
-                        value={rejectDecisionReason}
-                        onChange={(e) => setRejectDecisionReason(e.target.value)}
-                        placeholder="Rejection reason (min 5 chars)..."
-                        style={{ ...SHARED_STYLES['input'], flex: 1, minWidth: '220px' }}
-                      />
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() => void handleRejectDecision(d.id)}
-                        style={SHARED_STYLES['btnDanger']}
-                      >
-                        Confirm Reject
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Pending Exception Requests */}
-      <section style={SHARED_STYLES['card']}>
-        <h3 style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: 700, color: THEME.textPrimary }}>
-          Time-Boxed Exception Requests Awaiting Review ({pendingExceptions.length})
-        </h3>
-        {pendingExceptions.length === 0 ? (
-          <div style={{ fontSize: '13px', color: THEME.textMuted, padding: '8px 0' }}>
-            No pending exception requests require approval right now.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {pendingExceptions.map((ex) => {
-              const auth = canActorDecideException(ex);
-              return (
-                <div
-                  key={ex.id}
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: `1px solid ${THEME.border}`,
-                    background: THEME.bgInput,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={SHARED_STYLES['code']}>{ex.id}</span>
-                        <strong style={{ fontSize: '13px', color: THEME.textPrimary }}>
-                          Waiver for {ex.subjectId} against {ex.decisionId}
-                        </strong>
-                        <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(ex.status) }}>
-                          {ex.status}
-                        </span>
-                      </div>
-                      <div style={{ marginTop: '4px', fontSize: '12px', color: THEME.textSecondary }}>
-                        {ex.reason}
-                      </div>
-                      <div style={{ marginTop: '4px', fontSize: '11px', color: THEME.textMuted }}>
-                        Requested by {ex.requestedBy} · Expires {formatShortDate(ex.expiresAt)}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => onOpenDecision(ex.decisionId)}
-                        style={SHARED_STYLES['btnSecondary']}
-                      >
-                        Inspect {ex.decisionId}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!auth.allowed || busyKey !== null}
-                        title={auth.reason}
-                        onClick={() => void handleApproveException(ex.id)}
-                        style={{
-                          ...SHARED_STYLES['btnPrimary'],
-                          opacity: auth.allowed ? 1 : 0.5,
-                          cursor: auth.allowed ? 'pointer' : 'not-allowed',
-                        }}
-                      >
-                        {busyKey === `exc:${ex.id}` ? 'Approving...' : 'Approve Waiver'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() => {
-                          setRejectingExceptionId(rejectingExceptionId === ex.id ? null : ex.id);
-                          setRejectExceptionReason('');
-                        }}
-                        style={SHARED_STYLES['btnDanger']}
-                      >
-                        Reject Waiver
-                      </button>
-                    </div>
-                  </div>
-
-                  <div style={{ fontSize: '11px', color: auth.allowed ? THEME.emeraldText : THEME.amberText }}>
-                    Authorization check ({actor.accountId ?? 'anonymous'}): {auth.reason}
-                  </div>
-
-                  {rejectingExceptionId === ex.id && (
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                      <input
-                        type="text"
-                        value={rejectExceptionReason}
-                        onChange={(e) => setRejectExceptionReason(e.target.value)}
-                        placeholder="Waiver rejection reason (min 5 chars)..."
-                        style={{ ...SHARED_STYLES['input'], flex: 1, minWidth: '220px' }}
-                      />
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() => void handleRejectException(ex.id)}
-                        style={SHARED_STYLES['btnDanger']}
-                      >
-                        Confirm Reject
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      </details>
     </div>
   );
 }
