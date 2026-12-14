@@ -18,6 +18,7 @@ import Spinner from '@atlaskit/spinner';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
 import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
+import { AboutTab } from '../components/AboutTab';
 import { ApprovalCenter } from '../components/ApprovalCenter';
 import { DecisionDetailModal } from '../components/DecisionDetailModal';
 import { DecisionsTab } from '../components/DecisionsTab';
@@ -436,9 +437,7 @@ export function App() {
 
         <TabPanel>
           <div style={{ width: '100%', paddingTop: token('space.200', '16px') }}>
-            <SectionMessage appearance="information" title="About Archon-Deciso">
-              <p>Loading platform overview...</p>
-            </SectionMessage>
+            <AboutTab onGoToDecisions={() => setSelectedTabIndex(0)} />
           </div>
         </TabPanel>
       </Tabs>

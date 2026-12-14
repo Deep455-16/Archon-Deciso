@@ -264,7 +264,6 @@ describe('Real Phase 1 UI Components', () => {
       expect(screen.getByText('[SAMPLE] Forbid Redis in payment services')).toBeInTheDocument();
     });
 
-    // Open Create decision modal and trigger inline validation on empty submit
     fireEvent.click(screen.getByRole('button', { name: 'Create decision' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Submit proposal' })).toBeInTheDocument();
@@ -275,6 +274,15 @@ describe('Real Phase 1 UI Components', () => {
     });
     expect(alertSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
+
+    // Navigate to About tab and confirm plain-language sections render
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'About' }));
+    await waitFor(() => {
+      expect(screen.getByText('How it works in 3 steps')).toBeInTheDocument();
+      expect(screen.getByText('Verdict meanings')).toBeInTheDocument();
+      expect(screen.getByText('Limitations')).toBeInTheDocument();
+    });
   });
 
   it('renders ExceptionManager two-step request form and submits without spoofed identity', async () => {
