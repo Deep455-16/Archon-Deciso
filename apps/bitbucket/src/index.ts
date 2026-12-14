@@ -18,6 +18,32 @@ import {
 
 const SNAPSHOT_KVS_KEY = 'governance:snapshot';
 
+function buildPrResultKvsKey(repoId: string, pullRequestId: number): string {
+  const cleanRepo = repoId
+    .replace(/[{}]/g, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return `pr:result:${cleanRepo || 'repo'}:${pullRequestId}`;
+}
+
+async function savePrResultSafely(
+  key: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await kvs.set(key, payload);
+  } catch (kvsErr) {
+    console.warn(
+      JSON.stringify({
+        handler: 'prEventTrigger',
+        stage: 'kvs.set',
+        key,
+        error: kvsErr instanceof Error ? kvsErr.message : 'KVS persistence failed',
+      }),
+    );
+  }
+}
+
 export type PrAnalysisStatus = 'evaluated' | 'failed' | 'unavailable';
 
 class PrAnalysisFailure extends Error {
@@ -254,7 +280,7 @@ export async function prEventTrigger(event: BitbucketPrTriggerEvent): Promise<{
       recordInLedger: true,
     });
 
-    await kvs.set(`pr:result:${repoId}:${pullRequestId}`, {
+    await savePrResultSafely(buildPrResultKvsKey(repoId, pullRequestId), {
       analysisStatus: 'evaluated',
       prSubjectId: result.prSubjectId,
       verdict: result.evaluation.effectiveVerdict,
@@ -293,7 +319,7 @@ export async function prEventTrigger(event: BitbucketPrTriggerEvent): Promise<{
     };
   } catch (err) {
     const { status, reason } = classifyFailure(err);
-    await kvs.set(`pr:result:${repoId}:${pullRequestId}`, {
+    await savePrResultSafely(buildPrResultKvsKey(repoId, pullRequestId), {
       analysisStatus: status,
       error: reason,
       evaluatedAt: new Date().toISOString(),

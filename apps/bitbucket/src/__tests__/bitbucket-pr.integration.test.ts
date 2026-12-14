@@ -26,13 +26,26 @@ const mockBitbucketState = vi.hoisted(() => ({
   ].join('\n'),
 }));
 
+const FORGE_KVS_KEY_PATTERN = /^(?!\s+$)[a-zA-Z0-9:._\s-#]+$/;
+
+function assertValidForgeKvsKey(key: string): void {
+  if (!FORGE_KVS_KEY_PATTERN.test(key)) {
+    throw new Error(`ForgeKvsAPIError: Field 'key' must match pattern: ${key}`);
+  }
+}
+
 vi.mock('@forge/kvs', () => ({
   kvs: {
-    get: vi.fn(async (key: string) => mockKvs.get(key)),
+    get: vi.fn(async (key: string) => {
+      assertValidForgeKvsKey(key);
+      return mockKvs.get(key);
+    }),
     set: vi.fn(async (key: string, val: unknown) => {
+      assertValidForgeKvsKey(key);
       mockKvs.set(key, val);
     }),
     delete: vi.fn(async (key: string) => {
+      assertValidForgeKvsKey(key);
       mockKvs.delete(key);
     }),
   },
@@ -338,6 +351,7 @@ describe('Bitbucket Forge App — Advisory Pull Request Checks (Phase 2)', () =>
       pullrequest: { id: 101 },
       trigger: { type: 'on-code-pushed' },
     });
+    expect(mockKvs.has('pr:result:repo-1:101')).toBe(true);
     expect(check.success).toBe(true);
     expect(check.analysisStatus).toBe('unavailable');
     expect(check.message).toContain('ANALYSIS UNAVAILABLE');
