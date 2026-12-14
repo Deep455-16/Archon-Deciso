@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { rovo } from '@forge/bridge';
 import { useForge } from '../../hooks/ForgeProvider';
 import { DecisionDetailModal } from '../components/DecisionDetailModal';
+import { ApprovalCenter } from '../components/ApprovalCenter';
 import { ArchonLogo } from '../components/ArchonLogo';
 import { DecisionRegistry } from '../components/DecisionRegistry';
 import { DecisionsHistory } from '../components/DecisionsHistory';
@@ -153,27 +154,40 @@ export function App() {
 
   const navItems: Array<{
     readonly id: NavTab;
+    readonly icon: string;
     readonly label: string;
     readonly hint: string;
     readonly badge?: number | undefined;
   }> = [
-    { id: 'home', label: 'Product Overview', hint: 'Platform & pipeline' },
-    { id: 'rovo', label: 'Rovo Intelligence', hint: 'Conversational core' },
-    { id: 'overview', label: 'Dashboard', hint: 'Posture & queues' },
-    { id: 'graph', label: 'Impact Cartographer', hint: `${graphData.nodes.length} nodes` },
-    { id: 'whatif', label: 'What-If Studio', hint: 'Simulate flips' },
-    { id: 'pr', label: 'PR Checks', hint: 'Bitbucket & diff gate' },
-    { id: 'gate-a', label: 'Gate A Evaluation', hint: 'Jira / change check' },
-    { id: 'jira', label: 'Jira Integration', hint: 'Projects & sync' },
-    { id: 'history', label: 'Decisions History', hint: 'Real decisions only' },
+    { id: 'home', icon: '⌂', label: 'Product Overview', hint: 'Platform & pipeline' },
+    { id: 'rovo', icon: '✦', label: 'Rovo Intelligence', hint: 'Conversational core' },
+    { id: 'overview', icon: '◫', label: 'Dashboard', hint: 'Posture & queues' },
+    { id: 'graph', icon: '◈', label: 'Impact Cartographer', hint: `${graphData.nodes.length} nodes` },
+    { id: 'whatif', icon: '⇄', label: 'What-If Studio', hint: 'Simulate flips' },
+    { id: 'pr', icon: '⎇', label: 'PR Checks', hint: 'Bitbucket & diff gate' },
+    { id: 'gate-a', icon: '⚑', label: 'Gate A Evaluation', hint: 'Jira / change check' },
+    { id: 'jira', icon: '◎', label: 'Jira Integration', hint: 'Projects & sync' },
+    { id: 'history', icon: '◷', label: 'Decisions History', hint: 'Real decisions only' },
+    {
+      id: 'approvals',
+      icon: '✓',
+      label: 'Approval Center',
+      hint: 'Quorum & waivers',
+      badge:
+        pendingDecisionsCount + pendingExceptionsCount > 0
+          ? pendingDecisionsCount + pendingExceptionsCount
+          : undefined,
+    },
     {
       id: 'registry',
+      icon: '▤',
       label: 'Decision Registry',
       hint: `${decisions.length} records`,
       badge: pendingDecisionsCount > 0 ? pendingDecisionsCount : undefined,
     },
     {
       id: 'governance',
+      icon: '⚖',
       label: 'Exceptions & Audit',
       hint: `${driftRecords.length} drift`,
       badge: pendingExceptionsCount > 0 ? pendingExceptionsCount : undefined,
@@ -207,6 +221,7 @@ export function App() {
             </button>
             <button
               type="button"
+              className="ad-collapse-btn"
               onClick={toggleCollapsed}
               aria-expanded={!collapsed}
               aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -237,34 +252,56 @@ export function App() {
                   type="button"
                   onClick={() => navigate(item.id)}
                   title={item.label}
+                  aria-label={item.label}
                   aria-current={active ? 'page' : undefined}
                   style={{
                     textAlign: 'left',
-                    padding: '9px 11px',
+                    padding: collapsed ? '8px' : '9px 11px',
                     borderRadius: '8px',
                     border: active ? `1px solid ${THEME.borderAccent}` : '1px solid transparent',
                     background: active ? THEME.accentSoft : 'transparent',
                     color: active ? THEME.accentText : THEME.textSecondary,
                     cursor: 'pointer',
                     display: 'flex',
-                    justifyContent: 'space-between',
+                    justifyContent: collapsed ? 'center' : 'space-between',
                     alignItems: 'center',
                     gap: '8px',
                   }}
                 >
-                  <div style={collapsed ? { display: 'none' } : undefined}>
-                    <div
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                    <span
+                      aria-hidden="true"
                       style={{
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '6px',
+                        flexShrink: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
                         fontSize: '13px',
-                        fontWeight: active ? 600 : 500,
-                        color: active ? THEME.accentText : THEME.textPrimary,
+                        fontWeight: 700,
+                        background: active ? THEME.accentSoft : THEME.bgInput,
+                        color: active ? THEME.accentText : THEME.textSecondary,
+                        border: `1px solid ${active ? THEME.borderAccent : THEME.border}`,
                       }}
                     >
-                      {item.label}
+                      {item.icon}
+                    </span>
+                    <div style={collapsed ? { display: 'none' } : undefined}>
+                      <div
+                        style={{
+                          fontSize: '13px',
+                          fontWeight: active ? 600 : 500,
+                          color: active ? THEME.accentText : THEME.textPrimary,
+                        }}
+                      >
+                        {item.label}
+                      </div>
+                      <div style={{ fontSize: '11px', color: THEME.textMuted }}>{item.hint}</div>
                     </div>
-                    <div style={{ fontSize: '11px', color: THEME.textMuted }}>{item.hint}</div>
                   </div>
-                  {item.badge !== undefined && (
+                  {item.badge !== undefined && !collapsed && (
                     <span
                       style={{
                         ...SHARED_STYLES['badge'],
@@ -358,7 +395,7 @@ export function App() {
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', maxWidth: '100%' }}>
             <div role="group" aria-label="Data mode" style={{ display: 'flex', gap: '4px' }}>
               <button
                 type="button"
@@ -444,6 +481,17 @@ export function App() {
             />
           )}
 
+          {activeTab === 'approvals' && (
+            <ApprovalCenter
+              actor={actor}
+              decisions={decisions}
+              exceptions={exceptions}
+              onOpenDecision={(id) => setModalDecisionId(id)}
+              onOpenNewDecision={() => setShowNewModal(true)}
+              onRefresh={() => void loadDashboard()}
+            />
+          )}
+
           {activeTab === 'gate-a' && (
             <GateAEvaluatorView
               graphData={graphData}
@@ -464,6 +512,7 @@ export function App() {
               onOpenNewDecision={() => setShowNewModal(true)}
               onNavigate={(tab) => navigate(tab)}
               initialPrompt={prefillPrompt}
+              onConsumeInitialPrompt={() => setPrefillPrompt(undefined)}
             />
           )}
 

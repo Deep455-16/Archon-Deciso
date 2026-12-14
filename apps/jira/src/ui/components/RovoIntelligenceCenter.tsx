@@ -6,6 +6,7 @@ import {
   SHARED_STYLES,
   statusBadgeStyle,
   THEME,
+  type AppTab,
   type UiActor,
   type UiDecision,
   type UiGraphData,
@@ -164,9 +165,8 @@ interface RovoIntelligenceCenterProps {
   readonly onOpenDecision: (decisionId: string) => void;
   readonly onOpenNewDecision: () => void;
   readonly initialPrompt?: string | undefined;
-  readonly onNavigate: (
-    tab: 'home' | 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr',
-  ) => void;
+  readonly onConsumeInitialPrompt?: (() => void) | undefined;
+  readonly onNavigate: (tab: AppTab | 'overview') => void;
 }
 
 const STARTER_PROMPTS = [
@@ -187,8 +187,9 @@ export function RovoIntelligenceCenter({
   onOpenNewDecision,
   onNavigate,
   initialPrompt,
+  onConsumeInitialPrompt,
 }: RovoIntelligenceCenterProps) {
-  const { invoke } = useForge();
+  const { invoke, mode } = useForge();
   const [investigations, setInvestigations] = useState<PersistedInvestigation[]>([]);
   const [activeInvestigationId, setActiveInvestigationId] = useState<string | null>(null);
   const [isNewDraftMode, setIsNewDraftMode] = useState(true);
@@ -235,13 +236,31 @@ export function RovoIntelligenceCenter({
     [activeInvestigationId, invoke, isNewDraftMode],
   );
 
-  const hasInitializedRef = useRef(false);
+  const prevModeRef = useRef<string | null>(null);
+  const loadHistoryRef = useRef(loadHistory);
+  loadHistoryRef.current = loadHistory;
 
   useEffect(() => {
-    if (hasInitializedRef.current) return;
-    hasInitializedRef.current = true;
-    void loadHistory(true);
-  }, [loadHistory]);
+    if (prevModeRef.current === mode) return;
+    const isSwitch = prevModeRef.current !== null;
+    prevModeRef.current = mode;
+    if (isSwitch) {
+      setInvestigations([]);
+      setActiveInvestigationId(null);
+      setIsNewDraftMode(true);
+      setConfirmDeleteId(null);
+      setErrorMsg(null);
+    }
+    void loadHistoryRef.current(true);
+  }, [mode]);
+
+  useEffect(() => {
+    if (!initialPrompt) return;
+    setIsNewDraftMode(true);
+    setActiveInvestigationId(null);
+    setQuery(initialPrompt);
+    onConsumeInitialPrompt?.();
+  }, [initialPrompt, onConsumeInitialPrompt]);
 
   const activeInvestigation = isNewDraftMode
     ? null

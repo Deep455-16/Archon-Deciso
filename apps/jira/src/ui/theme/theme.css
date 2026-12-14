@@ -311,6 +311,7 @@ button:disabled {
 }
 @media (max-width: 960px) {
   .ad-drawer-toggle { display: inline-flex; }
+  .ad-collapse-btn { display: none !important; }
   .ad-nav-rail.collapsed { width: 100%; }
   .ad-nav-rail.ad-mobile-drawer:not(.open) .ad-nav-list { display: none; }
 }

@@ -5,6 +5,7 @@ import {
   SHARED_STYLES,
   statusBadgeStyle,
   THEME,
+  type AppTab,
   type UiActor,
   type UiAuditEntry,
   type UiDecision,
@@ -20,7 +21,7 @@ interface IntelligenceDashboardProps {
   readonly ledger: readonly UiAuditEntry[];
   readonly domainCounts: Readonly<Record<string, number>>;
   readonly onOpenDecision: (decisionId: string) => void;
-  readonly onNavigate: (tab: 'home' | 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr') => void;
+  readonly onNavigate: (tab: AppTab | 'overview') => void;
 }
 
 export function IntelligenceDashboard({

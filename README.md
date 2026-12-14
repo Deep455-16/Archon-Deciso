@@ -558,4 +558,4 @@ Repository: [Deep455-16/Archon-Deciso](https://github.com/Deep455-16/Archon-Deci
 
 - **Connected Organisation** (default): real persisted decisions only, empty on first run, never falls back to sample data.
 - **Demo Sandbox** (opt-in header switch): [SAMPLE] data in a separate keyspace.
-- See [docs/validation/ENTERPRISE_READINESS.md](docs/validation/ENTERPRISE_READINESS.md) for measured test results and what is still unverified (live Rovo chat, Bitbucket workspace install, visual browser check).
+- See [docs/validation/ENTERPRISE_READINESS.md](docs/validation/ENTERPRISE_READINESS.md) for measured test results (276 tests passed, visual browser check 2.C verified across desktop/tablet/mobile) and what remains blocked pending live cloud sign-in (live Rovo chat & Bitbucket workspace install).
