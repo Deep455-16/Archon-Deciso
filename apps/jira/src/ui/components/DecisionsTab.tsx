@@ -16,6 +16,8 @@ import {
 } from '../theme/styles';
 import { presentDecisionStatus, sanitizePlainSentence } from '../utils/plain-language';
 import type { DecisionHistoryEntry } from './DecisionsHistory';
+import { DownloadMenu } from './DownloadMenu';
+import type { ExportPrincipalLike } from '../utils/export-downloads';
 
 interface DecisionsTabProps {
   readonly decisions: UiDecision[];
@@ -122,6 +124,21 @@ export function DecisionsTab({
   const clearFilters = () => {
     setSearch('');
     setStatusFilter('ALL');
+  };
+
+  const loadSnapshotForDownload = async () => {
+    const bundle = (await invoke('exportGovernanceSnapshot', {})) as {
+      isSample?: boolean;
+      exportedAt?: string;
+      principals?: ExportPrincipalLike[];
+    };
+    return {
+      rawJson: JSON.stringify(bundle, null, 2),
+      decisions,
+      principals: bundle?.principals,
+      exportedAt: bundle?.exportedAt,
+      isSample: Boolean(bundle?.isSample || mode === 'demo'),
+    };
   };
 
   const head = {
@@ -290,9 +307,19 @@ export function DecisionsTab({
         <p style={{ margin: 0, fontSize: '14px', color: token('color.text.subtle') }}>
           Record and find the architectural rules that apply to your services and code.
         </p>
-        <Button appearance="primary" onClick={onCreateDecision}>
-          Create decision
-        </Button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: token('space.100', '8px'), flexWrap: 'wrap' }}>
+          {decisions.length > 0 && (
+            <DownloadMenu
+              decisions={decisions}
+              isSample={mode === 'demo'}
+              loadBundle={loadSnapshotForDownload}
+              baseFilename="archon-deciso-decisions"
+            />
+          )}
+          <Button appearance="primary" onClick={onCreateDecision}>
+            Create decision
+          </Button>
+        </div>
       </div>
 
       {error && (

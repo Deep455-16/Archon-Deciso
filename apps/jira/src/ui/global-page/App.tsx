@@ -20,17 +20,17 @@ import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
 import { AboutTab } from '../components/AboutTab';
 import { ApprovalCenter } from '../components/ApprovalCenter';
+import { ArchonLogo } from '../components/ArchonLogo';
 import { DecisionDetailModal } from '../components/DecisionDetailModal';
 import { DecisionsTab } from '../components/DecisionsTab';
+import { DownloadMenu } from '../components/DownloadMenu';
 import { DriftDashboard } from '../components/DriftDashboard';
 import { ExceptionManager } from '../components/ExceptionManager';
-import { GateAEvaluatorView } from '../components/GateAEvaluatorView';
-import { GraphVisualization } from '../components/GraphVisualization';
+import { ImpactTab } from '../components/ImpactTab';
 import { JiraIntegrationView } from '../components/JiraIntegrationView';
 import { NewDecisionModal } from '../components/NewDecisionModal';
-import { PullRequestAnalyzer } from '../components/PullRequestAnalyzer';
 import { RovoIntelligenceCenter } from '../components/RovoIntelligenceCenter';
-import { WhatIfSimulator } from '../components/WhatIfSimulator';
+import type { ExportPrincipalLike } from '../utils/export-downloads';
 import {
   type AppTab,
   type UiActor,
@@ -69,7 +69,9 @@ interface DashboardOverviewResponse {
 interface GovernanceSnapshotExportBundle {
   readonly isSample?: boolean;
   readonly checksum?: string;
-  readonly decisions?: unknown[];
+  readonly exportedAt?: string;
+  readonly decisions?: UiDecision[];
+  readonly principals?: ExportPrincipalLike[];
 }
 
 export function App() {
@@ -101,6 +103,7 @@ export function App() {
   const [showJiraModal, setShowJiraModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportJson, setExportJson] = useState<string | null>(null);
+  const [exportBundle, setExportBundle] = useState<GovernanceSnapshotExportBundle | null>(null);
   const [exportIsSample, setExportIsSample] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -148,11 +151,13 @@ export function App() {
     setExportCopied(false);
     try {
       const bundle = (await invoke('exportGovernanceSnapshot', {})) as GovernanceSnapshotExportBundle;
+      setExportBundle(bundle);
       setExportIsSample(Boolean(bundle?.isSample || mode === 'demo'));
       setExportJson(JSON.stringify(bundle, null, 2));
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Unable to export rules for Bitbucket.');
       setExportJson(null);
+      setExportBundle(null);
     } finally {
       setExportBusy(false);
     }
@@ -165,21 +170,8 @@ export function App() {
       setExportCopied(true);
     } catch {
       setExportCopied(false);
-      setExportError('Clipboard access was blocked by the browser. Use Download JSON instead.');
+      setExportError('Clipboard access was blocked by the browser. Use Download instead.');
     }
-  };
-
-  const handleDownloadExportJson = () => {
-    if (!exportJson) return;
-    const blob = new Blob([exportJson], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'governance.json';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
   };
 
   const navigateFromChild = (tab: NavTab, prompt?: string) => {
@@ -225,6 +217,15 @@ export function App() {
 
   const headerActions = (
     <div style={{ display: 'flex', alignItems: 'center', gap: token('space.100', '8px'), flexWrap: 'wrap' }}>
+      {mode === 'connected' ? (
+        <Button appearance="subtle" spacing="compact" onClick={() => setMode('demo')}>
+          Try demo decisions
+        </Button>
+      ) : (
+        <Button appearance="warning" spacing="compact" onClick={() => setMode('connected')}>
+          Exit demo decisions
+        </Button>
+      )}
       <Button
         appearance="subtle"
         spacing="compact"
@@ -292,7 +293,8 @@ export function App() {
       )}
 
       <PageHeader actions={headerActions} disableTitleStyles={false}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <ArchonLogo variant="symbol" size={30} />
           <span>Archon-Deciso</span>
           {mode === 'demo' && <Lozenge appearance="moved">SAMPLE</Lozenge>}
         </span>
@@ -356,36 +358,16 @@ export function App() {
         </TabPanel>
 
         <TabPanel>
-          <div
-            style={{
-              width: '100%',
-              paddingTop: token('space.200', '16px'),
-              display: 'flex',
-              flexDirection: 'column',
-              gap: token('space.300', '24px'),
-            }}
-          >
-            <GraphVisualization
+          <div style={{ width: '100%', paddingTop: token('space.200', '16px') }}>
+            <ImpactTab
               graphData={graphData}
               decisions={decisions}
+              rovoEnabled={rovoEnabled}
+              loading={isLoadingOverview}
+              error={overviewError}
               onOpenDecision={(id) => setModalDecisionId(id)}
               onRefresh={() => void loadDashboard()}
-              loading={isLoadingOverview}
-              error={overviewError}
             />
-            <WhatIfSimulator
-              decisions={decisions}
-              graphData={graphData}
-              onRefresh={() => void loadDashboard()}
-              loading={isLoadingOverview}
-              error={overviewError}
-            />
-            <GateAEvaluatorView
-              graphData={graphData}
-              rovoEnabled={rovoEnabled}
-              onRefreshOverview={() => void loadDashboard()}
-            />
-            <PullRequestAnalyzer rovoEnabled={rovoEnabled} />
           </div>
         </TabPanel>
 
@@ -399,6 +381,9 @@ export function App() {
               gap: token('space.300', '24px'),
             }}
           >
+            <p style={{ margin: 0, fontSize: '14px', color: token('color.text.subtle') }}>
+              Follow up on unreviewed changes to covered services and manage temporary exceptions.
+            </p>
             <ExceptionManager
               actor={actor}
               exceptions={exceptions}
@@ -525,13 +510,22 @@ export function App() {
                 ) : (
                   exportJson && (
                     <>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <Button appearance="primary" onClick={handleDownloadExportJson}>
-                          Download governance.json
-                        </Button>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <DownloadMenu
+                          decisions={Array.isArray(exportBundle?.decisions) ? exportBundle.decisions : decisions}
+                          principals={exportBundle?.principals}
+                          exportedAt={exportBundle?.exportedAt}
+                          isSample={exportIsSample}
+                          rawJson={exportJson}
+                          baseFilename="governance"
+                          onError={(m) => setExportError(m)}
+                        />
                         <Button appearance="default" onClick={() => void handleCopyExportJson()}>
                           {exportCopied ? 'Copied JSON' : 'Copy JSON'}
                         </Button>
+                        <span style={{ fontSize: '12px', color: token('color.text.subtlest') }}>
+                          Only .json works with the Bitbucket check.
+                        </span>
                       </div>
                       <pre
                         style={{

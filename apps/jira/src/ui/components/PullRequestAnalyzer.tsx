@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
+import Button from '@atlaskit/button/new';
+import Lozenge from '@atlaskit/lozenge';
+import SectionMessage from '@atlaskit/section-message';
+import { token } from '@atlaskit/tokens';
 import { useForge } from '../../hooks/ForgeProvider';
-import { SHARED_STYLES, statusBadgeStyle, THEME, toSafeText } from '../theme/styles';
+import { SHARED_STYLES, statusBadgeStyle, THEME, toSafeText, type UiDecision } from '../theme/styles';
+import type { ExportPrincipalLike } from '../utils/export-downloads';
+import { DownloadMenu } from './DownloadMenu';
 import { GateAResults } from './GateAResults';
 
 interface PullRequestCheckUiResult {
@@ -63,6 +69,10 @@ export function PullRequestAnalyzer({
   const [result, setResult] = useState<PullRequestCheckUiResult | null>(null);
 
   const [snapshotJson, setSnapshotJson] = useState<string | null>(null);
+  const [snapshotDecisions, setSnapshotDecisions] = useState<UiDecision[]>([]);
+  const [snapshotPrincipals, setSnapshotPrincipals] = useState<ExportPrincipalLike[]>([]);
+  const [snapshotExportedAt, setSnapshotExportedAt] = useState<string | undefined>(undefined);
+  const [snapshotIsSample, setSnapshotIsSample] = useState(false);
   const [snapshotCopied, setSnapshotCopied] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
 
@@ -102,7 +112,16 @@ export function PullRequestAnalyzer({
     setErrorMsg(null);
     setSnapshotCopied(false);
     try {
-      const bundle = await invoke('exportGovernanceSnapshot', {});
+      const bundle = (await invoke('exportGovernanceSnapshot', {})) as {
+        decisions?: UiDecision[];
+        principals?: ExportPrincipalLike[];
+        exportedAt?: string;
+        isSample?: boolean;
+      };
+      setSnapshotDecisions(Array.isArray(bundle?.decisions) ? bundle.decisions : []);
+      setSnapshotPrincipals(Array.isArray(bundle?.principals) ? bundle.principals : []);
+      setSnapshotExportedAt(bundle?.exportedAt);
+      setSnapshotIsSample(Boolean(bundle?.isSample || mode === 'demo'));
       setSnapshotJson(JSON.stringify(bundle, null, 2));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Snapshot export failed.');
@@ -118,21 +137,8 @@ export function PullRequestAnalyzer({
       setSnapshotCopied(true);
     } catch {
       setSnapshotCopied(false);
-      setErrorMsg('Clipboard access was blocked by the browser frame. Use Download JSON instead.');
+      setErrorMsg('Clipboard access was blocked by the browser frame. Use Download instead.');
     }
-  };
-
-  const handleDownloadSnapshot = () => {
-    if (!snapshotJson) return;
-    const blob = new Blob([snapshotJson], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'governance.json';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -150,40 +156,23 @@ export function PullRequestAnalyzer({
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span
-              style={{
-                ...SHARED_STYLES['badge'],
-                background: THEME.accentSoft,
-                color: THEME.accentText,
-                border: `1px solid ${THEME.borderAccent}`,
-              }}
-            >
-              Phase 2 · Bitbucket PR Checks
-            </span>
-            <span
-              style={{
-                ...SHARED_STYLES['badge'],
-                background: THEME.emeraldSoft,
-                color: THEME.emeraldText,
-              }}
-            >
-              Advisory Only · Merge Not Blocked
-            </span>
+            <Lozenge appearance="success" isBold>
+              Advisory only · Merge not blocked
+            </Lozenge>
+            {mode === 'demo' && <Lozenge appearance="moved">SAMPLE</Lozenge>}
           </div>
-          <h2 style={{ margin: '8px 0 4px', fontSize: '18px', fontWeight: 700, color: THEME.textPrimary }}>
-            Bitbucket Pull Request Diff & Dependency Gate
-          </h2>
-          <p style={{ margin: 0, fontSize: '13px', color: THEME.textSecondary }}>
-            Evaluates PR file changes and <code style={SHARED_STYLES['code']}>package.json</code>{' '}
-            dependency diffs against active Jira decisions using the companion{' '}
-            <code style={SHARED_STYLES['code']}>apps/bitbucket</code> engine pipeline.
+          <h3 style={{ margin: '8px 0 4px', fontSize: '16px', fontWeight: 600, color: token('color.text') }}>
+            Check a pull request diff
+          </h3>
+          <p style={{ margin: 0, fontSize: '13px', color: token('color.text.subtle') }}>
+            Paste a pull request diff or package change to check which approved decisions apply before merging.
           </p>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {mode === 'demo' && (
-            <button
-              type="button"
+            <Button
+              appearance="default"
               onClick={() => {
                 setPrId(String(IOREDIS_PRESET.prId));
                 setRepositorySlug(IOREDIS_PRESET.repositorySlug);
@@ -191,30 +180,32 @@ export function PullRequestAnalyzer({
                 setDescription(IOREDIS_PRESET.description);
                 setUnifiedDiff(IOREDIS_PRESET.unifiedDiff);
               }}
-              style={SHARED_STYLES['btnSecondary']}
             >
               Load [SAMPLE] ioredis fixture
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
+            appearance="primary"
             onClick={() => void handleExportSnapshot()}
-            disabled={exportBusy}
-            style={SHARED_STYLES['btnPrimary']}
+            isDisabled={exportBusy}
           >
             {exportBusy ? 'Exporting...' : 'Export .archon-deciso/governance.json'}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {errorMsg && <div style={SHARED_STYLES['errorBanner']}>{errorMsg}</div>}
+      {errorMsg && (
+        <SectionMessage appearance="error">
+          <p>{errorMsg}</p>
+        </SectionMessage>
+      )}
 
       {/* Snapshot Export Drawer (Cross-Product Jira <-> Bitbucket Bridge) */}
       {snapshotJson && (
         <div
           style={{
             ...SHARED_STYLES['cardElevated'],
-            borderColor: THEME.borderAccent,
+            borderColor: token('color.border.brand'),
             display: 'flex',
             flexDirection: 'column',
             gap: '8px',
@@ -222,25 +213,30 @@ export function PullRequestAnalyzer({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
             <div>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: THEME.textPrimary }}>
-                Signed Governance Snapshot (.archon-deciso/governance.json)
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 700, color: token('color.text') }}>
+                <span>Exported rules (.archon-deciso/governance.json)</span>
+                {snapshotIsSample && <Lozenge appearance="moved">SAMPLE</Lozenge>}
               </div>
-              <div style={{ fontSize: '12px', color: THEME.textSecondary }}>
-                Forge KVS storage is isolated between Jira sites and Bitbucket workspaces. Commit
-                this SHA-256-verified snapshot to your Bitbucket repo so{' '}
-                <code style={SHARED_STYLES['code']}>apps/bitbucket</code> enforces your live Jira decisions offline.
+              <div style={{ fontSize: '12px', color: token('color.text.subtle') }}>
+                Only the <code>.json</code> file works with the Bitbucket pull request check. Text and Word downloads omit Jira account IDs for sharing.
               </div>
             </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button type="button" onClick={() => void handleCopySnapshot()} style={SHARED_STYLES['btnSecondary']}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <DownloadMenu
+                decisions={snapshotDecisions}
+                principals={snapshotPrincipals}
+                isSample={snapshotIsSample}
+                rawJson={snapshotJson}
+                exportedAt={snapshotExportedAt}
+                baseFilename="governance"
+                onError={(msg) => setErrorMsg(msg)}
+              />
+              <Button appearance="default" onClick={() => void handleCopySnapshot()}>
                 {snapshotCopied ? 'Copied!' : 'Copy JSON'}
-              </button>
-              <button type="button" onClick={handleDownloadSnapshot} style={SHARED_STYLES['btnSecondary']}>
-                Download governance.json
-              </button>
-              <button type="button" onClick={() => setSnapshotJson(null)} style={SHARED_STYLES['btnSecondary']}>
+              </Button>
+              <Button appearance="subtle" onClick={() => setSnapshotJson(null)}>
                 Close
-              </button>
+              </Button>
             </div>
           </div>
           <pre
