@@ -1,8 +1,12 @@
 <div align="center">
 
-# ⚡ Archon-Deciso
+<img src="docs/assets/archon-deciso-symbol.png" alt="Archon-Deciso symbol" width="168">
+
+# Archon-Deciso
 
 ### Your architecture has rules. Your changes should know them.
+
+**Investigate • Analyze • Decide**
 
 Engineering decision intelligence for Jira, built on Atlassian Forge for **Codegeist 2026**.
 
@@ -12,7 +16,7 @@ Engineering decision intelligence for Jira, built on Atlassian Forge for **Codeg
 <img alt="React" src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB">
 <img alt="Tests" src="https://img.shields.io/badge/tests-279_passing-2EA44F?style=for-the-badge">
 
-[The problem](#-the-problem) • [Features](#-features) • [How it works](#-how-it-works) • [Using it](#%EF%B8%8F-using-the-app) • [Quick start](#-quick-start) • [Status](#-status) • [Architecture](docs/ARCHITECTURE.md) • [Security](SECURITY.md)
+[Problem](#-the-problem) • [Idea](#-the-idea) • [Features](#-features) • [How it works](#-how-it-works) • [Inside the engine](#-inside-the-engine) • [Governance](#%EF%B8%8F-governance-model) • [Quick start](#-quick-start) • [Status](#-status)
 
 </div>
 
@@ -22,11 +26,32 @@ Engineering decision intelligence for Jira, built on Atlassian Forge for **Codeg
 
 Teams decide things like *“payment services must not add Redis”*, write it down, and forget it. Months later a ticket asks for exactly that.
 
+The decision was not wrong and nobody ignored it on purpose. It was simply **somewhere else**: a wiki page, an old thread, or the memory of someone who has since moved teams. This leads to familiar costs:
+
+| Symptom | What it costs |
+|---|---|
+| The rule is found during code review | Work is redone after it was already built |
+| The rule is never found | The architecture drifts away from what was agreed |
+| Nobody knows why the rule exists | The same debate happens again |
+| Exceptions are agreed informally | Temporary shortcuts quietly become permanent |
+
 **Archon-Deciso turns decisions into checkable constraints and raises them on the work itself.**
 
-## 💡 Why it matters
+## 💡 The idea
 
 **A recorded decision only protects you if it shows up when someone is about to break it.**
+
+An Architecture Decision Record (ADR) explains *what* was decided and *why*. It is written for people to read, so it depends on someone remembering to read it. Archon-Deciso keeps the human explanation and adds typed **constraints** that software can evaluate:
+
+| A written decision | The same decision in Archon-Deciso |
+|---|---|
+| Prose in a document | Statement and rationale, plus `forbid` or `require` constraints |
+| Applies to “payment services” | Linked to named services and file paths |
+| Silent about dependants | Follows the dependency graph to affected services |
+| “Ask the architect” | Named approvers and recorded objections |
+| Changed by editing the page | Lifecycle states, versions and an audit ledger |
+
+### Who benefits
 
 - **Developers** see the rule on the ticket, before writing code.
 - **Tech leads** stop repeating the same review comments.
@@ -43,15 +68,7 @@ Teams decide things like *“payment services must not add Redis”*, write it d
 | ⏱️ | **Exceptions & Audit** | Time-boxed exceptions and a SHA-256 hash-chained ledger |
 | ⚠️ | **Drift detection** | Surfaces completed work with unresolved governance gaps |
 | 🤖 | **Rovo agent** | Search decisions, check tickets, explore impact and list pending approvals |
-
-### Verdicts
-
-| Verdict | Meaning |
-|---|---|
-| 🔴 `CONFIRMED_VIOLATION` | A deterministic rule is broken |
-| 🟠 `POTENTIAL_CONFLICT` | A human should look |
-| 🟢 `ALIGNED` | Consistent with the decision |
-| ⚪ `NOT_GOVERNED` | No recorded decision applies |
+| 🔀 | **Bitbucket PR check** | Advisory check of changed files and dependencies |
 
 ## 🧭 How it works
 
@@ -66,13 +83,126 @@ flowchart LR
     E --> R["Rovo agent"]
 ```
 
-**Design principles:** deterministic first, every verdict explained, humans approve, and the Rovo agent cannot approve anything.
+### The two gates
 
-### System map
+| | Gate A: change gate | Gate B: decision gate |
+|---|---|---|
+| **Question** | Does this *change* break a decision? | Does this *new decision* clash with an existing one? |
+| **Input** | Jira ticket or code diff | Proposed decision |
+| **Output** | Verdict, evidence and recommendation | Contradictions, escalation reasons and who to route to |
+| **Authority** | Advisory | Never approves anything |
 
-<a href="docs/architecture-diagram.png"><img src="docs/architecture-diagram.png" alt="Archon-Deciso system map: Jira screens, Forge backend, Rovo and Bitbucket integrations, and the decision engine"></a>
+### Design principles
 
-<sub>Generated with <a href="https://gitdiagram.com">GitDiagram</a> as an overview. Click to enlarge. Both Jira and Bitbucket apps run in development (advisory mode).</sub>
+1. **Deterministic first.** The same input, data and timestamp give the same verdict.
+2. **Every verdict is explained.** It carries a decision ID, a quote and, where one exists, a graph path.
+3. **Humans approve.** The Rovo agent's actions are read-only.
+4. **Silence is not approval.** If no decision applies, the answer is `NOT_GOVERNED`, not `ALIGNED`.
+
+## 🔬 Inside the engine
+
+The engine is a standalone TypeScript package in `packages/engine`. No language model decides a verdict.
+
+```mermaid
+flowchart TD
+    S["Ticket or diff"] --> X["1. Extract<br/>files · dependencies · @adr markers"]
+    X --> R["2. Resolve targets<br/>services · paths · packages"]
+    R --> G["3. Walk the graph<br/>up to 3 hops"]
+    G --> C["4. Evaluate constraints<br/>polarity × intent"]
+    C --> B["5. Search by relevance<br/>BM25 safety net"]
+    B --> V["6. Verdict<br/>with evidence"]
+    V --> H["7. Apply exceptions<br/>and human overrides"]
+```
+
+### Verdicts
+
+| Verdict | Meaning |
+|---|---|
+| 🔴 `CONFIRMED_VIOLATION` | A deterministic rule is broken |
+| 🟠 `POTENTIAL_CONFLICT` | A human should look |
+| 🟢 `ALIGNED` | Consistent with the decision |
+| ⚪ `NOT_GOVERNED` | No recorded decision applies |
+
+### Direction matters
+
+Mentioning Redis is not the same as adding it. The engine reads the **intent** near each term (introduce, remove, modify or just mention) and combines it with the rule.
+
+| Intent | `forbid` rule | `require` rule |
+|---|---|---|
+| **Introduce** | 🔴 Violation | 🟢 Aligned |
+| **Remove** | 🟢 Aligned | 🔴 Violation |
+| **Modify** | 🟠 Human check | 🟢 Aligned |
+| **Mention only** | 🟠 Human check | 🟢 Aligned |
+
+A 🔴 verdict also needs the change to hit the governed target **directly**. If it is only reached through dependencies, it becomes 🟠.
+
+These results come from running the engine on the bundled sample data:
+
+| Ticket title | Verdict | Why |
+|---|---|---|
+| Introduce Redis caching into the payment processing service | 🔴 | Direct breach of DEC-002 |
+| Remove Redis from the payment processing service | 🟢 | Moves in the direction DEC-002 wants |
+| Upgrade Redis in the payment processing service | 🟠 | A modification needs a human |
+| Introduce Redis caching into the checkout payment orchestrator | 🟠 | Reached through a dependency |
+| Change the button colour on the marketing page | ⚪ | No decision applies |
+
+### The relationship graph
+
+Decisions rarely stop at one service. The graph links services, packages and decisions with `depends_on`, `owns`, `deployed_with` and `governed_by` edges, so an indirect impact can be shown as a readable path:
+
+```text
+checkout-payment-orchestrator —depends_on→ payment-processing-service —governed_by→ DEC-002
+```
+
+Each `governed_by` link controls how far it spreads: `self`, `dependents`, `dependencies` or `both`.
+
+<details>
+<summary><b>How much should you trust a finding?</b></summary>
+
+<br>
+
+| Confidence | Where it comes from |
+|---|---|
+| `deterministic` | A constraint matched on a direct target |
+| `structural` | Reached through the graph, an ambiguous intent or an explicit reference |
+| `retrieval` | Only text relevance matched, so please verify |
+
+**BM25** is a classic ranking formula that scores how relevant a decision's text is to a ticket, giving more weight to rare words. Here it is only a safety net: a strong text match can raise 🟠 for review, but never 🔴.
+
+Reversed, superseded and archived decisions are not enforced. Relevant ones still appear as **graveyard notices**, so a team does not unknowingly re-propose a rejected idea.
+
+</details>
+
+## ⚖️ Governance model
+
+A rule nobody can challenge goes stale. A rule anybody can bypass is not a rule.
+
+### Decision lifecycle
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Draft
+    Draft --> Proposed
+    Proposed --> InReview: review
+    InReview --> Approved: quorum met
+    InReview --> Reversed: rejected
+    Approved --> Superseded: replaced
+    Approved --> Reversed
+    state "In Review" as InReview
+```
+
+Only **Approved** decisions are enforced. Any state can end in an archive.
+
+| Safeguard | How it works |
+|---|---|
+| **Quorum** | One-way-door, cross-team and organisation-wide decisions need at least 2 approvals; others at least 1 |
+| **No self-approval** | An owner or proposer cannot approve their own decision |
+| **Objections** | An unresolved objection blocks ratification |
+| **Exceptions** | Requested with a reason for 1 to 365 days, then approved by a different, authorised person |
+| **Expiry** | An expired exception stops counting at the next check |
+| **What-if** | Re-evaluates open work against a hypothetical change without saving it |
+| **Audit** | Each entry stores the previous entry's SHA-256 hash, so edits are detectable (not prevented) |
 
 ## 🎬 Try the demo scenario
 
@@ -82,6 +212,8 @@ The app loads clearly marked `[SAMPLE]` decisions on first use.
 2. Open it and check the panel against **DEC-002**.
 3. Ask the **Archon-Deciso Agent** in Rovo to check the same ticket.
 4. Run a what-if for removing DEC-002.
+
+Then change the title to **“Remove Redis from…”** and watch the verdict flip.
 
 ## 🚀 Quick start
 
@@ -138,15 +270,6 @@ After later changes, run `npm run build` from the project root, then `forge depl
 | **Ask** | Run rule-based lookups or open Atlassian Rovo Chat with 10 grounded actions |
 | **About** | Read the problem overview, 3-step workflow, verdict meanings, and current limitations |
 
-### Worked example
-
-| Step | Input |
-|---|---|
-| Decision | **DEC-002:** payment services must not introduce Redis |
-| Ticket | “Introduce Redis caching into the payment processing service” |
-| What to check | The panel should cite DEC-002 |
-| Next options | Change the plan, or request a time-limited exception |
-
 ### Questions to ask the Rovo agent
 
 - “Search decisions about Redis.”
@@ -173,6 +296,14 @@ npm run build
 | Rovo agent is missing | Confirm Rovo is enabled for your site |
 | Backend errors | Run `forge logs -e development --since 15m` |
 
+## 🚧 Limitations
+
+- Checks are **advisory**. Nothing blocks a ticket change or a merge.
+- Ticket text is read with fixed language patterns, so unusual phrasing can be missed.
+- Only recorded decisions are checked. `NOT_GOVERNED` does not mean “safe”.
+- Stored results are not yet filtered by each viewer's ticket permissions.
+- Do not rely on the project for real access control or compliance yet. See [SECURITY.md](SECURITY.md).
+
 ## 🛣️ Roadmap
 
 - [x] Restrict and verify who can approve exceptions
@@ -186,7 +317,22 @@ npm run build
 
 **Does it block merges or ticket changes?** No. It is advisory.
 
+**Why not just use a wiki of ADRs?** A wiki waits to be read. Archon-Deciso raises the relevant decision on the ticket itself.
+
+**What if the rule is wrong for one case?** Request a time-limited exception, or propose a replacement decision.
+
 **Is the sample data real?** No. It is marked `[SAMPLE]`.
+
+## 📖 Glossary
+
+| Term | Meaning |
+|---|---|
+| **ADR** | Architecture Decision Record: what was decided and why |
+| **Constraint** | A checkable `forbid` or `require` rule inside a decision |
+| **Blast radius** | How widely a decision or change reaches |
+| **One-way door** | A choice that is hard to reverse |
+| **Quorum** | The minimum number of approvals |
+| **Drift** | Completed work that left a governance gap |
 
 ## 📚 Documentation
 
