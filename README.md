@@ -12,7 +12,7 @@ Engineering decision intelligence for Jira, built on Atlassian Forge for **Codeg
 <img alt="React" src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB">
 <img alt="Tests" src="https://img.shields.io/badge/tests-249_passing-2EA44F?style=for-the-badge">
 
-[The problem](#-the-problem) • [Features](#-features) • [How it works](#-how-it-works) • [Quick start](#-quick-start) • [Status](#-status)
+[The problem](#-the-problem) • [Features](#-features) • [How it works](#-how-it-works) • [Using it](#%EF%B8%8F-using-the-app) • [Quick start](#-quick-start) • [Status](#-status) • [Architecture](docs/ARCHITECTURE.md) • [Security](SECURITY.md)
 
 </div>
 
@@ -23,6 +23,14 @@ Engineering decision intelligence for Jira, built on Atlassian Forge for **Codeg
 Teams decide things like *“payment services must not add Redis”*, write it down, and forget it. Months later a ticket asks for exactly that.
 
 **Archon-Deciso turns decisions into checkable constraints and raises them on the work itself.**
+
+## 💡 Why it matters
+
+**A recorded decision only protects you if it shows up when someone is about to break it.**
+
+- **Developers** see the rule on the ticket, before writing code.
+- **Tech leads** stop repeating the same review comments.
+- **Teams** keep a traceable record of who decided, who made an exception and why.
 
 ## ✨ Features
 
@@ -60,6 +68,12 @@ flowchart LR
 
 **Design principles:** deterministic first, every verdict explained, humans approve, and the Rovo agent cannot approve anything.
 
+### System map
+
+<a href="docs/architecture-diagram.png"><img src="docs/architecture-diagram.png" alt="Archon-Deciso system map: Jira screens, Forge backend, Rovo and Bitbucket integrations, and the decision engine"></a>
+
+<sub>Generated with <a href="https://gitdiagram.com">GitDiagram</a> as an overview. Click to enlarge. The Bitbucket path is not yet deployed.</sub>
+
 ## 🎬 Try the demo scenario
 
 The app loads clearly marked `[SAMPLE]` decisions on first use.
@@ -71,21 +85,114 @@ The app loads clearly marked `[SAMPLE]` decisions on first use.
 
 ## 🚀 Quick start
 
-**You need:** Node.js 24+, the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/) and a Jira Cloud site. Rovo features need a site with Rovo.
+### Requirements
+
+- [Node.js 24 or later](https://nodejs.org/) and [Git](https://git-scm.com/downloads)
+- A Jira Cloud site where you are an admin (Rovo features need Rovo enabled)
+- An [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens) for the Forge CLI
+
+### 1. Download
 
 ```bash
 git clone https://github.com/Deep455-16/Archon-Deciso.git
 cd Archon-Deciso
+```
+
+No Git? Use **Code → Download ZIP** on GitHub, unzip it and open a terminal in that folder.
+
+### 2. Install and verify
+
+```bash
+node --version              # must be v24 or later
+npm install -g @forge/cli
 npm install
 npm run build
 npm test
-
-cd apps/jira
-forge login
-forge register        # first time, to use your own app ID
-forge deploy
-forge install
 ```
+
+### 3. Deploy to your Jira site
+
+```bash
+forge login
+cd apps/jira
+forge register              # creates your own app ID in manifest.yml
+forge deploy -e development
+forge install -e development --product jira --site YOUR-SITE.atlassian.net
+```
+
+### 4. Open it
+
+In Jira, choose **Apps → Archon-Deciso**, or open any issue to see the panel.
+
+After later changes, run `npm run build` from the project root, then `forge deploy -e development` from `apps/jira`. If permissions changed, also run `forge install --upgrade`.
+
+## 🖥️ Using the app
+
+| Where | What to do |
+|---|---|
+| **Issue panel** | Open a ticket to see its verdict. Use **Re-evaluate** after editing it |
+| **Decision Registry** | Browse decisions, propose new ones and review them |
+| **Decision Graph** | Explore how services, dependencies and decisions connect |
+| **What-If** | Pick a decision and see which tickets would change verdict |
+| **Exceptions** | Grant or revoke a time-limited exception for a ticket |
+| **Drift Dashboard** | Review completed work that still has a governance gap |
+
+### Worked example
+
+| Step | Input |
+|---|---|
+| Decision | **DEC-002:** payment services must not introduce Redis |
+| Ticket | “Introduce Redis caching into the payment processing service” |
+| What to check | The panel should cite DEC-002 |
+| Next options | Change the plan, or request a time-limited exception |
+
+### Questions to ask the Rovo agent
+
+- “Search decisions about Redis.”
+- “Show me DEC-002.”
+- “Check ticket ABC-123 against our decisions.” (use your own ticket key)
+- “What would change if DEC-002 were removed?”
+
+## 🧪 Testing
+
+```bash
+npm test          # all workspaces
+npm run typecheck
+npm run build
+```
+
+## 🛠️ Troubleshooting
+
+| Problem | What to try |
+|---|---|
+| Panel is blank | Run `npm run build` from the root, redeploy and hard-refresh |
+| Changes do not appear | Check that the deploy ended with a success message |
+| Permission errors after an update | Run `forge install --upgrade` |
+| Drift Dashboard is empty | It needs completed work that has been checked and has a gap |
+| Rovo agent is missing | Confirm Rovo is enabled for your site |
+| Backend errors | Run `forge logs -e development --since 15m` |
+
+## 🛣️ Roadmap
+
+- [ ] Restrict and verify who can approve exceptions
+- [ ] Register, deploy and test the Bitbucket pull request check
+- [ ] Respect each viewer’s ticket permissions for stored results
+- [ ] End-to-end tests on a live site
+
+## ❓ FAQ
+
+**Does AI decide the verdict?** No. The engine applies rules; Rovo helps you search and understand the results.
+
+**Does it block merges or ticket changes?** No. It is advisory.
+
+**Is the sample data real?** No. It is marked `[SAMPLE]`.
+
+## 📚 Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Security policy and known limitations](SECURITY.md)
+- [Verification notes](docs/VERIFICATION.md)
+- [Third-party notices](docs/THIRD_PARTY.md)
 
 ## 🗂️ Project layout
 
