@@ -9,7 +9,8 @@ modules:
     - key: archon-pr-advisory-check
       function: advisoryMergeCheck
       name: "Archon-Deciso Advisory Decision Check"
-      description: "Evaluates changed files and package dependencies against governing architectural decisions (advisory only; never blocks merges)."
+      description: "Evaluates changed files and package dependencies against governing
+        architectural decisions (advisory only; never blocks merges)."
       triggers:
         - on-code-pushed
   function:
@@ -19,7 +20,7 @@ modules:
       handler: index.advisoryMergeCheck
 
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/a6e0b6a7-9c0d-46ea-801d-77a056bc288a
   runtime:
     name: nodejs22.x
 

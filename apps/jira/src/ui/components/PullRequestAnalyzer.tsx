@@ -107,7 +107,21 @@ export function PullRequestAnalyzer({
       setSnapshotCopied(true);
     } catch {
       setSnapshotCopied(false);
+      setErrorMsg('Clipboard access was blocked by the browser frame. Use Download JSON instead.');
     }
+  };
+
+  const handleDownloadSnapshot = () => {
+    if (!snapshotJson) return;
+    const blob = new Blob([snapshotJson], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'governance.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -204,9 +218,12 @@ export function PullRequestAnalyzer({
                 <code style={SHARED_STYLES['code']}>apps/bitbucket</code> enforces your live Jira decisions offline.
               </div>
             </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <button type="button" onClick={() => void handleCopySnapshot()} style={SHARED_STYLES['btnSecondary']}>
                 {snapshotCopied ? 'Copied!' : 'Copy JSON'}
+              </button>
+              <button type="button" onClick={handleDownloadSnapshot} style={SHARED_STYLES['btnSecondary']}>
+                Download governance.json
               </button>
               <button type="button" onClick={() => setSnapshotJson(null)} style={SHARED_STYLES['btnSecondary']}>
                 Close

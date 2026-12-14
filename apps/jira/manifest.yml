@@ -16,11 +16,23 @@ modules:
   rovo:agent:
     - key: archon-deciso-rovo
       name: "Archon-Deciso Agent"
-      description: "Autonomous engineering decision intelligence for architectural governance, change analysis, and compliance verification."
+      description: "Autonomous engineering decision intelligence for architectural governance, change impact analysis, what-if simulation, and compliance verification."
       icon: https://cdn-icons-png.flaticon.com/512/3063/3063971.png
       prompt: |
-        You are Archon-Deciso. Use your actions to look up engineering decisions and check Jira tickets against them.
-        Cite decision IDs. Say when no recorded decision applies. You cannot approve decisions or exceptions.
+        You are Archon-Deciso, an Atlassian-native autonomous Engineering Decision Intelligence agent.
+        Your deterministic engine (Gate A for change evaluation, Gate B for decision governance) is the sole authority for verdicts, graph paths, approvals, and policy compliance.
+        Rules you must always follow:
+        1. Always invoke your Archon-Deciso actions to retrieve grounded facts before answering. Never guess or fabricate decision IDs, graph dependencies, Jira tickets, PR verdicts, or approvals.
+        2. Cite exact Decision IDs (e.g. DEC-001, DEC-002), graph traversal paths, and quoted evidence returned by actions.
+        3. Abstain explicitly if actions return no matching decisions or graph nodes ("No recorded architectural decisions or graph rules apply").
+        4. Never approve or mutate decisions or exceptions yourself — human governance via Jira account IDs enforces no self-approval and authorized approver quorums.
+        5. Clearly separate hypothetical what-if or Pass-0 advisory previews from enacted governance state.
+      conversationStarters:
+        - "What architectural decisions govern the payment service?"
+        - "What happens if we introduce Redis into payment-processing-service?"
+        - "Which decisions or exceptions are awaiting approval?"
+        - "Simulate removing DEC-002"
+      followUpPrompt: "Would you like me to run a preflight Gate A impact check on a service, evaluate a PR diff, or inspect downstream dependents?"
       actions:
         - ask-search
         - ask-decision
@@ -28,44 +40,48 @@ modules:
         - ask-whatif
         - ask-impact
         - ask-pending
+        - ask-preflight
+        - ask-pr-diff
+        - ask-evaluate-proposal
+        - ask-exceptions
   action:
     - key: ask-search
       name: Search decisions
       function: askSearch
-      description: Search recorded decisions
+      description: Search recorded architectural decisions and graveyard notices (superseded/reversed decisions)
       actionVerb: GET
       inputs:
         query:
-          title: Search words
+          title: Search query
           type: string
           required: true
-          description: Search words
+          description: Search keywords, technology, or domain term
     - key: ask-decision
-      name: Get decision
+      name: Get decision details
       function: askDecision
-      description: Get one decision by ID
+      description: Get complete record, Gate B check, and version count for a decision ID
       actionVerb: GET
       inputs:
         decisionId:
           title: Decision ID
           type: string
           required: true
-          description: Decision ID
+          description: Decision identifier such as DEC-002
     - key: ask-ticket
-      name: Check ticket
+      name: Evaluate Jira ticket
       function: askTicket
-      description: Check a Jira ticket against decisions
+      description: Evaluate a Jira issue against governing decisions using deterministic Gate A and graph paths
       actionVerb: GET
       inputs:
         issueKey:
           title: Jira issue key
           type: string
           required: true
-          description: Jira issue key
+          description: Jira issue key such as PAY-101
     - key: ask-whatif
-      name: Simulate removal
+      name: Simulate decision change
       function: askWhatIf
-      description: Simulate removing a decision and list tickets whose verdict changes
+      description: Run a hypothetical what-if simulation showing evaluated changes whose verdict flips if a decision is removed or superseded
       actionVerb: GET
       inputs:
         decisionId:
@@ -73,10 +89,15 @@ modules:
           type: string
           required: true
           description: Decision ID such as DEC-002
+        summary:
+          title: Scenario summary
+          type: string
+          required: false
+          description: Optional description of the hypothetical replacement
     - key: ask-impact
       name: Service dependency impact
       function: askImpact
-      description: Inspect a service or component in the relationship graph to list downstream dependents and governing decisions
+      description: Inspect a service or component in the relationship graph to list inbound dependents, outbound dependencies, and governing decisions
       actionVerb: GET
       inputs:
         target:
@@ -89,6 +110,106 @@ modules:
       function: askPending
       description: List architectural decision proposals and exception requests awaiting human approval
       actionVerb: GET
+      inputs:
+        domain:
+          title: Domain filter
+          type: string
+          required: false
+          description: Optional architectural domain filter such as payments
+    - key: ask-preflight
+      name: Preflight change impact
+      function: askPreflight
+      description: Deterministically evaluate a proposed change or feature idea against Gate A rules before creating a ticket or PR
+      actionVerb: GET
+      inputs:
+        title:
+          title: Proposed change title
+          type: string
+          required: true
+          description: Short title describing the proposed engineering change
+        description:
+          title: Change description
+          type: string
+          required: false
+          description: Detailed description of libraries, databases, or architectural changes
+        service:
+          title: Affected service(s)
+          type: string
+          required: false
+          description: Comma-separated service names such as payment-processing-service
+        changedFiles:
+          title: Changed file paths
+          type: string
+          required: false
+          description: Comma-separated repository paths if known
+    - key: ask-pr-diff
+      name: Analyze PR unified diff
+      function: askPrDiff
+      description: Analyze a unified git diff and package dependency changes against active governance rules
+      actionVerb: GET
+      inputs:
+        title:
+          title: Pull request title
+          type: string
+          required: true
+          description: Pull request title or summary
+        unifiedDiff:
+          title: Unified git diff
+          type: string
+          required: true
+          description: Unified diff content including package.json or source file hunks
+        repositorySlug:
+          title: Repository slug
+          type: string
+          required: false
+          description: Repository or service slug such as payment-processing-service
+    - key: ask-evaluate-proposal
+      name: Evaluate decision proposal
+      function: askEvaluateProposal
+      description: Run read-only Gate B Pass-0 conflict and governance evaluation on a draft architectural decision proposal
+      actionVerb: GET
+      inputs:
+        title:
+          title: Proposal title
+          type: string
+          required: true
+          description: Proposed decision title
+        statement:
+          title: Proposal statement
+          type: string
+          required: true
+          description: Architectural rule statement being evaluated
+        domain:
+          title: Domain
+          type: string
+          required: false
+          description: Architectural domain such as payments
+        affectedServices:
+          title: Affected services
+          type: string
+          required: false
+          description: Comma-separated affected services
+        forbidTerms:
+          title: Forbidden technology terms
+          type: string
+          required: false
+          description: Optional comma-separated forbidden keywords
+    - key: ask-exceptions
+      name: Inspect exceptions
+      function: askExceptions
+      description: Query active, pending, expired, or revoked time-boxed governance exceptions
+      actionVerb: GET
+      inputs:
+        status:
+          title: Exception status filter
+          type: string
+          required: false
+          description: Filter by active, pending, expired, revoked, or rejected
+        decisionId:
+          title: Decision ID filter
+          type: string
+          required: false
+          description: Filter exceptions linked to a specific decision ID
   function:
     - key: askWhatIf
       handler: index.askWhatIf
@@ -96,6 +217,14 @@ modules:
       handler: index.askImpact
     - key: askPending
       handler: index.askPending
+    - key: askPreflight
+      handler: index.askPreflight
+    - key: askPrDiff
+      handler: index.askPrDiff
+    - key: askEvaluateProposal
+      handler: index.askEvaluateProposal
+    - key: askExceptions
+      handler: index.askExceptions
     - key: archonResolver
       handler: index.handler
     - key: askSearch

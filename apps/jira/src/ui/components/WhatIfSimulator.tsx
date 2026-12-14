@@ -148,7 +148,7 @@ export function WhatIfSimulator({
           borderRadius: '8px',
           background: THEME.amberSoft,
           border: '1px solid rgba(245, 158, 11, 0.35)',
-          color: '#FDE68A',
+          color: THEME.amberText,
           fontSize: '12px',
           display: 'flex',
           justifyContent: 'space-between',
@@ -197,9 +197,22 @@ export function WhatIfSimulator({
         <div style={SHARED_STYLES['card']}>
           {mode === 'change' ? (
             <form onSubmit={handleSimulateChange} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: THEME.textPrimary }}>
-                Simulate Hypothetical Engineering Change
-              </h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: THEME.textPrimary }}>
+                  Simulate Hypothetical Engineering Change
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChangeTitle('Introduce Redis caching in payment-processing-service');
+                    setChangeService('payment-processing-service');
+                    setChangePaths('services/payment-processing/cache.ts');
+                  }}
+                  style={{ ...SHARED_STYLES['btnSecondary'], padding: '4px 10px', fontSize: '11px' }}
+                >
+                  Load Redis Preset
+                </button>
+              </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <label style={SHARED_STYLES['label']}>Proposed Change Description *</label>
                 <textarea

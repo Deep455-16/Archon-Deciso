@@ -1,6 +1,7 @@
 import { kvs } from '@forge/kvs';
 import api, { route } from '@forge/api';
 import {
+  createSampleDataset,
   GovernanceEngineStore,
   type GovernanceStateSnapshot,
 } from '@decision-intelligence/engine';
@@ -145,7 +146,12 @@ export async function loadStoreWithRevision(): Promise<{
 
   // Initial seed on fresh installation
   const fresh = new GovernanceEngineStore();
-  fresh.loadSampleData('system:seed', new Date().toISOString());
+  const seedIso = new Date().toISOString();
+  fresh.loadSampleData('system:seed', seedIso);
+  const sampleBundle = createSampleDataset();
+  for (const subject of Object.values(sampleBundle.demoSubjects)) {
+    fresh.evaluateChangeGateA(subject, 'system:seed', seedIso);
+  }
   const committed = await tryCommitSnapshot(fresh, 0);
   if (committed) {
     return { store: fresh, rev: 1 };
@@ -209,6 +215,115 @@ export async function mutateStore<T>(
 export async function getRevision(): Promise<number> {
   const head = await kvs.get<StateHeadRecord>(HEAD_KEY);
   return isHeadRecord(head) ? head.rev : 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * Persisted Rovo Investigations (optimistic CAS in Forge KVS)
+ * ------------------------------------------------------------------ */
+
+const INV_HEAD_KEY = 'inv:head';
+const MAX_PERSISTED_INVESTIGATIONS = 30;
+const MAX_TURNS_PER_INVESTIGATION = 12;
+
+export interface InvestigationTurnRecord {
+  readonly id: string;
+  readonly query: string;
+  readonly issueKey?: string | undefined;
+  readonly focusService?: string | undefined;
+  readonly createdAt: string;
+  readonly result: ReturnType<GovernanceEngineStore['investigateQuery']>;
+}
+
+export interface PersistedInvestigation {
+  readonly id: string;
+  readonly title: string;
+  readonly focusService?: string | undefined;
+  readonly issueKey?: string | undefined;
+  readonly createdBy: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly turns: readonly InvestigationTurnRecord[];
+}
+
+interface InvHeadRecord {
+  readonly rev: number;
+  readonly updatedAt: string;
+}
+
+function invClaimKey(rev: number): string {
+  return `inv:claim:${rev}`;
+}
+
+function invDataKey(rev: number): string {
+  return `inv:v${rev}`;
+}
+
+function isInvHeadRecord(val: unknown): val is InvHeadRecord {
+  return (
+    typeof val === 'object' &&
+    val !== null &&
+    typeof (val as InvHeadRecord).rev === 'number'
+  );
+}
+
+async function readInvestigationsWithRev(): Promise<{
+  readonly items: PersistedInvestigation[];
+  readonly rev: number;
+}> {
+  const head = await kvs.get<InvHeadRecord>(INV_HEAD_KEY);
+  if (!isInvHeadRecord(head) || head.rev <= 0) {
+    return { items: [], rev: 0 };
+  }
+  const data = await kvs.get<PersistedInvestigation[]>(invDataKey(head.rev));
+  return {
+    items: Array.isArray(data) ? [...data] : [],
+    rev: head.rev,
+  };
+}
+
+export async function listInvestigations(): Promise<PersistedInvestigation[]> {
+  const { items } = await readInvestigationsWithRev();
+  return [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function mutateInvestigations<T>(
+  mutator: (items: PersistedInvestigation[]) => Promise<{ next: PersistedInvestigation[]; result: T }> | { next: PersistedInvestigation[]; result: T },
+  maxRetries = MAX_CAS_RETRIES,
+): Promise<T> {
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const { items, rev } = await readInvestigationsWithRev();
+    const { next, result } = await mutator(items);
+    const bounded = next
+      .slice(0, MAX_PERSISTED_INVESTIGATIONS)
+      .map((inv) => ({
+        ...inv,
+        turns: inv.turns.slice(-MAX_TURNS_PER_INVESTIGATION),
+      }));
+
+    const nextRev = rev + 1;
+    const nowIso = new Date().toISOString();
+    try {
+      await kvs.set(
+        invClaimKey(nextRev),
+        { claimedAt: nowIso },
+        { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 60, unit: 'SECONDS' } },
+      );
+    } catch {
+      await sleep(15 * (attempt + 1));
+      continue;
+    }
+
+    await kvs.set(invDataKey(nextRev), bounded);
+    await kvs.set(INV_HEAD_KEY, { rev: nextRev, updatedAt: nowIso });
+    if (rev - 1 > 0) {
+      void kvs.delete(invClaimKey(rev - 1)).catch(() => undefined);
+      void kvs.delete(invDataKey(rev - 1)).catch(() => undefined);
+    }
+    return result;
+  }
+  throw new Error(
+    'Concurrent modification conflict while updating investigations. Please retry.',
+  );
 }
 
 interface AdfTextNode {

@@ -500,13 +500,25 @@ Archon-Deciso is built around five principles:
 
 ---
 
-## 📌 Project Status
+## 📌 Project Status & Deployments
 
-Archon-Deciso has an implemented TypeScript decision engine and a Forge-based Jira application deployed to a development environment.
+Archon-Deciso consists of three workspace packages verified under strict TypeScript, ESLint, Vite production UI builds, and Vitest (`18` test files / `262` tests passing):
 
-The documented engine includes graph analysis, dual-gate evaluation, lifecycle governance, exceptions, temporal analysis, what-if simulation, and audit functionality.
+- **Shared Engine (`packages/engine`):** Pure TypeScript decision-intelligence engine (`Gate A`, `Gate B` via `@adrkit/core@0.20.1` + `@adrkit/evaluator@0.20.1`, typed relationship graph, direction-aware intent & constraints, BM25 + graveyard retrieval, what-if simulation, as-of temporal queries, drift detection, and SHA-256 hash-chained audit ledger) — **11 test files / 163 tests passed**.
+- **Jira Forge App (`apps/jira` — `ari:cloud:ecosystem::app/54957888-22bd-49c0-aa68-194f7eb8ed9e`):**
+  - Deployed to Forge `development` and installed on `one-atlas-sqpm.atlassian.net` (`Up-to-date`).
+  - Includes a public `Product Overview` Landing Page (`LandingPage`), Dark & Light themed responsive Custom UI (`issue-panel` and `global-page`), optimistic-CAS Forge KVS storage, persisted multi-turn Rovo Investigations (`listInvestigations`, `createInvestigation`, `runInvestigationTurn`, `deleteInvestigation`), authenticated Jira `accountId` quorum approvals with no-self-approval enforcement, and **10 grounded Rovo Agent actions** (`ask-search`, `ask-decision`, `ask-ticket`, `ask-whatif`, `ask-impact`, `ask-pending`, `ask-preflight`, `ask-pr-diff`, `ask-evaluate-proposal`, `ask-exceptions`) — **6 test files / 94 tests passed**.
+- **Bitbucket Companion Forge App (`apps/bitbucket` — `ari:cloud:ecosystem::app/a6e0b6a7-9c0d-46ea-801d-77a056bc288a`):**
+  - Registered, validated via `forge lint`, and deployed to Forge `development`.
+  - Implements `avi:bitbucket:created:pullrequest`, `avi:bitbucket:updated:pullrequest`, and non-blocking advisory `bitbucket:mergeCheck` (`on-code-pushed`) with transparent `analysisStatus` (`evaluated` | `failed` | `unavailable`) and `.archon-deciso/governance.json` SHA-256 verification — **1 test file / 5 integration tests passed** (live Bitbucket workspace installation awaits Bitbucket Cloud workspace authentication via `forge install --product bitbucket --site bitbucket.org/<workspace> -e development --confirm-scopes`).
 
-End-to-end Jira workflows, complete Rovo execution, persistent state behavior, and production readiness remain areas for continued verification.
+---
+
+## 🙌 Attribution & Credits
+
+- **`@adrkit/core@0.20.1` & `@adrkit/evaluator@0.20.1` (`Apache-2.0`):** Direct npm dependencies powering Gate B Pass-0 proposal evaluation, typed `affects` schema alignment, and temporal validity windows (`NOTICE` preserved).
+- **`precedent` (`MIT`):** Studied for conceptual ideas (issue warnings, workflow gate concepts, coding-agent preflight concepts); independently implemented from scratch.
+- **`DecisionOS` (`MIT`):** Studied for governance lifecycle concepts (approval quorum, version diffs, review-due / drift telemetry); independently implemented on Atlassian Forge.
 
 ---
 

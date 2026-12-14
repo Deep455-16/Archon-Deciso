@@ -1,5 +1,6 @@
 import { kvs } from '@forge/kvs';
 import {
+  ARCHON_PR_REPORT_MARKER,
   evaluatePullRequestChange,
   GovernanceEngineStore,
   parseGovernanceSnapshotBundle,
@@ -8,6 +9,7 @@ import {
   type PullRequestCheckResult,
 } from '@decision-intelligence/engine';
 import {
+  BitbucketApiError,
   fetchPullRequestDetails,
   fetchPullRequestDiff,
   fetchRepoGovernanceSnapshot,
@@ -15,6 +17,17 @@ import {
 } from './bitbucket-api';
 
 const SNAPSHOT_KVS_KEY = 'governance:snapshot';
+
+export type PrAnalysisStatus = 'evaluated' | 'failed' | 'unavailable';
+
+class PrAnalysisFailure extends Error {
+  public readonly analysisStatus: 'failed' | 'unavailable';
+  public constructor(analysisStatus: 'failed' | 'unavailable', message: string) {
+    super(message);
+    this.name = 'PrAnalysisFailure';
+    this.analysisStatus = analysisStatus;
+  }
+}
 
 export interface BitbucketPrTriggerEvent {
   readonly eventType?: string;
@@ -56,35 +69,87 @@ async function loadGovernanceStoreForRepo(
   destinationRef: string,
 ): Promise<{ readonly store: GovernanceEngineStore; readonly snapshotSource: string }> {
   // 1. Prefer version-controlled `.archon-deciso/governance.json` on the PR destination branch
-  const repoSnapshot = await fetchRepoGovernanceSnapshot(workspaceId, repoId, destinationRef);
-  if (repoSnapshot) {
+  const lookup = await fetchRepoGovernanceSnapshot(workspaceId, repoId, destinationRef);
+  if (lookup.status === 'found') {
     return {
-      store: hydrateStoreFromBundle(repoSnapshot),
-      snapshotSource: `.archon-deciso/governance.json @ ${destinationRef} (exported ${repoSnapshot.exportedAt})`,
+      store: hydrateStoreFromBundle(lookup.bundle),
+      snapshotSource: `.archon-deciso/governance.json @ ${destinationRef} (exported ${lookup.bundle.exportedAt})`,
     };
   }
+  if (lookup.status === 'corrupted') {
+    // Do NOT silently fall back to [SAMPLE] if the repository contains an invalid or tampered governance snapshot
+    throw new PrAnalysisFailure('failed', lookup.error);
+  }
+  if (lookup.status === 'error') {
+    throw new PrAnalysisFailure('unavailable', lookup.error);
+  }
 
-  // 2. Fall back to workspace KVS snapshot if uploaded
-  try {
-    const kvsRaw = await kvs.get<unknown>(SNAPSHOT_KVS_KEY);
-    if (kvsRaw) {
+  // 2. Fall back to workspace KVS snapshot if uploaded (only when repo has no governance.json)
+  const kvsRaw = await kvs.get<unknown>(SNAPSHOT_KVS_KEY);
+  if (kvsRaw !== undefined && kvsRaw !== null) {
+    try {
       const kvsSnapshot = parseGovernanceSnapshotBundle(kvsRaw);
       return {
         store: hydrateStoreFromBundle(kvsSnapshot),
         snapshotSource: `Bitbucket workspace KVS snapshot (exported ${kvsSnapshot.exportedAt})`,
       };
+    } catch (err) {
+      throw new PrAnalysisFailure(
+        'failed',
+        `Workspace KVS snapshot is invalid: ${err instanceof Error ? err.message : 'parse error'}`,
+      );
     }
-  } catch {
-    // Ignore malformed KVS snapshot and fall back cleanly
   }
 
-  // 3. Zero-config [SAMPLE] baseline so evaluation works cleanly out-of-the-box
+  // 3. Zero-config [SAMPLE] baseline when neither repo file nor workspace snapshot exists
   const sampleStore = new GovernanceEngineStore();
   sampleStore.loadSampleData('system:bitbucket-bootstrap', new Date().toISOString());
   return {
     store: sampleStore,
-    snapshotSource: '[SAMPLE] Archon-Deciso baseline decisions (no .archon-deciso/governance.json found in repo)',
+    snapshotSource:
+      '[SAMPLE] Archon-Deciso baseline decisions (no .archon-deciso/governance.json found in repo)',
   };
+}
+
+function classifyFailure(err: unknown): {
+  readonly status: 'failed' | 'unavailable';
+  readonly reason: string;
+} {
+  if (err instanceof PrAnalysisFailure) {
+    return { status: err.analysisStatus, reason: err.message };
+  }
+  if (err instanceof BitbucketApiError) {
+    const isAccessOrMissing = err.httpStatus === 401 || err.httpStatus === 403 || err.httpStatus === 404 || err.httpStatus >= 500;
+    return {
+      status: isAccessOrMissing ? 'unavailable' : 'failed',
+      reason: err.message,
+    };
+  }
+  return {
+    status: 'failed',
+    reason: err instanceof Error ? err.message : 'Unexpected analysis error',
+  };
+}
+
+function formatAdvisoryFailureReport(
+  pullRequestId: number,
+  status: 'failed' | 'unavailable',
+  reason: string,
+): string {
+  const headline =
+    status === 'unavailable'
+      ? 'ANALYSIS UNAVAILABLE — Advisory Only (Merge Not Blocked)'
+      : 'ANALYSIS FAILED — Advisory Only (Merge Not Blocked)';
+  return [
+    ARCHON_PR_REPORT_MARKER,
+    `### Archon-Deciso Advisory Decision Intelligence — PR #${pullRequestId}`,
+    '',
+    `**Status:** \`${headline}\``,
+    '',
+    `**Details:** ${reason}`,
+    '',
+    '_Advisory merge check did not block this pull request, but governance verification could not be completed. Re-push or fix `.archon-deciso/governance.json` to re-run evaluation._',
+  ].join('\n');
 }
 
 async function runPullRequestEvaluation(input: {
@@ -145,12 +210,17 @@ async function runPullRequestEvaluation(input: {
  */
 export async function prEventTrigger(event: BitbucketPrTriggerEvent): Promise<{
   readonly processed: boolean;
+  readonly analysisStatus: PrAnalysisStatus;
   readonly verdict?: string | undefined;
   readonly commentAction?: 'created' | 'updated' | undefined;
   readonly reason?: string | undefined;
 }> {
   if (event.selfGenerated) {
-    return { processed: false, reason: 'Ignored self-generated pull request event.' };
+    return {
+      processed: false,
+      analysisStatus: 'unavailable',
+      reason: 'Ignored self-generated pull request event.',
+    };
   }
 
   const workspaceId = event.workspace?.uuid ?? event.workspace?.slug ?? '';
@@ -159,54 +229,93 @@ export async function prEventTrigger(event: BitbucketPrTriggerEvent): Promise<{
   const pullRequestId = event.pullrequest?.id;
 
   if (!workspaceId || !repoId || typeof pullRequestId !== 'number') {
-    return { processed: false, reason: 'Incomplete Bitbucket PR event payload.' };
+    return {
+      processed: false,
+      analysisStatus: 'unavailable',
+      reason: 'Incomplete Bitbucket PR event payload.',
+    };
   }
 
-  const result = await runPullRequestEvaluation({
-    workspaceId,
-    repoId,
-    repoSlug,
-    pullRequestId,
-    fallbackTitle: event.pullrequest?.title,
-    fallbackDescription: event.pullrequest?.description,
-    fallbackSourceBranch: event.pullrequest?.source?.branch?.name,
-    fallbackDestBranch: event.pullrequest?.destination?.branch?.name,
-    fallbackDestCommit: event.pullrequest?.destination?.commit?.hash,
-    actorId: event.actor?.accountId ?? event.actor?.uuid,
-    recordInLedger: true,
-  });
+  try {
+    const result = await runPullRequestEvaluation({
+      workspaceId,
+      repoId,
+      repoSlug,
+      pullRequestId,
+      fallbackTitle: event.pullrequest?.title,
+      fallbackDescription: event.pullrequest?.description,
+      fallbackSourceBranch: event.pullrequest?.source?.branch?.name,
+      fallbackDestBranch: event.pullrequest?.destination?.branch?.name,
+      fallbackDestCommit: event.pullrequest?.destination?.commit?.hash,
+      actorId: event.actor?.accountId ?? event.actor?.uuid,
+      recordInLedger: true,
+    });
 
-  await kvs.set(`pr:result:${repoId}:${pullRequestId}`, {
-    prSubjectId: result.prSubjectId,
-    verdict: result.evaluation.effectiveVerdict,
-    rawVerdict: result.evaluation.overallVerdict,
-    citedDecisionIds: result.advisoryMergeCheck.citedDecisionIds,
-    evaluatedAt: result.evaluation.evaluatedAt,
-    message: result.advisoryMergeCheck.message,
-  });
+    await kvs.set(`pr:result:${repoId}:${pullRequestId}`, {
+      analysisStatus: 'evaluated',
+      prSubjectId: result.prSubjectId,
+      verdict: result.evaluation.effectiveVerdict,
+      rawVerdict: result.evaluation.overallVerdict,
+      citedDecisionIds: result.advisoryMergeCheck.citedDecisionIds,
+      evaluatedAt: result.evaluation.evaluatedAt,
+      message: result.advisoryMergeCheck.message,
+    });
 
-  const commentOutcome = await upsertAdvisoryPrComment(
-    workspaceId,
-    repoId,
-    pullRequestId,
-    result.markdownReport,
-  );
+    const commentOutcome = await upsertAdvisoryPrComment(
+      workspaceId,
+      repoId,
+      pullRequestId,
+      result.markdownReport,
+    );
 
-  return {
-    processed: true,
-    verdict: result.evaluation.effectiveVerdict,
-    commentAction: commentOutcome.action,
-  };
+    return {
+      processed: true,
+      analysisStatus: 'evaluated',
+      verdict: result.evaluation.effectiveVerdict,
+      commentAction: commentOutcome.action,
+    };
+  } catch (err) {
+    const { status, reason } = classifyFailure(err);
+    await kvs.set(`pr:result:${repoId}:${pullRequestId}`, {
+      analysisStatus: status,
+      error: reason,
+      evaluatedAt: new Date().toISOString(),
+    });
+
+    let commentAction: 'created' | 'updated' | undefined;
+    try {
+      const outcome = await upsertAdvisoryPrComment(
+        workspaceId,
+        repoId,
+        pullRequestId,
+        formatAdvisoryFailureReport(pullRequestId, status, reason),
+      );
+      commentAction = outcome.action;
+    } catch {
+      // If commenting also fails (e.g. missing write scope), preserve failure state without throwing unhandled
+    }
+
+    return {
+      processed: true,
+      analysisStatus: status,
+      ...(commentAction ? { commentAction } : {}),
+      reason,
+    };
+  }
 }
 
 /**
  * Custom Bitbucket merge check (`bitbucket:mergeCheck`).
  * Strictly advisory: ALWAYS returns `{ success: true, message }` so PR merges are never blocked,
- * while surfacing decision IDs and architectural findings on the PR check widget.
+ * while transparently reporting `analysisStatus` (`evaluated` | `failed` | `unavailable`) so failures are never concealed.
  */
 export async function advisoryMergeCheck(
   event: BitbucketMergeCheckEvent,
-): Promise<{ readonly success: true; readonly message: string }> {
+): Promise<{
+  readonly success: true;
+  readonly analysisStatus: PrAnalysisStatus;
+  readonly message: string;
+}> {
   const workspaceId = event.workspace?.uuid ?? event.workspace?.slug ?? '';
   const repoId = event.repository?.uuid ?? event.repository?.slug ?? '';
   const repoSlug = event.repository?.slug ?? event.repository?.name ?? repoId;
@@ -215,7 +324,9 @@ export async function advisoryMergeCheck(
   if (!workspaceId || !repoId || typeof pullRequestId !== 'number') {
     return {
       success: true,
-      message: 'Archon-Deciso advisory check skipped: incomplete pull request context.',
+      analysisStatus: 'unavailable',
+      message:
+        'Advisory check (merge not blocked): ANALYSIS UNAVAILABLE — incomplete pull request context.',
     };
   }
 
@@ -230,13 +341,16 @@ export async function advisoryMergeCheck(
     const mergeCheck: AdvisoryMergeCheckResult = result.advisoryMergeCheck;
     return {
       success: mergeCheck.success,
+      analysisStatus: 'evaluated',
       message: mergeCheck.message,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unexpected evaluation error';
+    const { status, reason } = classifyFailure(err);
+    const label = status === 'unavailable' ? 'ANALYSIS UNAVAILABLE' : 'ANALYSIS FAILED';
     return {
       success: true,
-      message: `Advisory check degraded gracefully (merge not blocked): ${msg.slice(0, 140)}`,
+      analysisStatus: status,
+      message: `Advisory check (merge not blocked): ${label} — ${reason.slice(0, 140)}`,
     };
   }
 }

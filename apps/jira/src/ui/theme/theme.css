@@ -155,8 +155,20 @@ button:disabled {
 
 .ad-main-content {
   flex: 1;
+  min-width: 0;
   padding: 22px 24px;
   overflow-y: auto;
+}
+
+.ad-responsive-rovo > *,
+.ad-responsive-graph > *,
+.ad-responsive-2col > *,
+.ad-responsive-equal-2col > *,
+.ad-filter-grid > *,
+.ad-landing-grid-3 > *,
+.ad-landing-grid-2 > *,
+.ad-landing-pipeline > * {
+  min-width: 0;
 }
 
 .ad-responsive-rovo {
@@ -196,6 +208,31 @@ button:disabled {
   gap: 8px;
 }
 
+.ad-filter-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.ad-landing-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ad-landing-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ad-landing-pipeline {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
 @media (max-width: 960px) {
   .ad-app-shell {
     flex-direction: column;
@@ -229,9 +266,19 @@ button:disabled {
   .ad-responsive-rovo,
   .ad-responsive-graph,
   .ad-responsive-2col,
-  .ad-responsive-equal-2col {
-    grid-template-columns: 1fr !important;
+  .ad-responsive-equal-2col,
+  .ad-landing-grid-2 {
+    grid-template-columns: minmax(0, 1fr) !important;
     min-height: auto;
+  }
+
+  .ad-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ad-landing-grid-3,
+  .ad-landing-pipeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -246,5 +293,11 @@ button:disabled {
 
   .ad-rovo-composer-row {
     flex-direction: column;
+  }
+
+  .ad-filter-grid,
+  .ad-landing-grid-3,
+  .ad-landing-pipeline {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -7,6 +7,7 @@ import { DriftDashboard } from '../components/DriftDashboard';
 import { ExceptionManager } from '../components/ExceptionManager';
 import { GraphVisualization } from '../components/GraphVisualization';
 import { IntelligenceDashboard } from '../components/IntelligenceDashboard';
+import { LandingPage } from '../components/LandingPage';
 import { NewDecisionModal } from '../components/NewDecisionModal';
 import { PullRequestAnalyzer } from '../components/PullRequestAnalyzer';
 import { RovoIntelligenceCenter } from '../components/RovoIntelligenceCenter';
@@ -23,7 +24,15 @@ import {
 } from '../theme/styles';
 import { ThemeToggle } from '../theme/ThemeContext';
 
-export type NavTab = 'rovo' | 'overview' | 'graph' | 'whatif' | 'pr' | 'registry' | 'governance';
+export type NavTab =
+  | 'home'
+  | 'rovo'
+  | 'overview'
+  | 'graph'
+  | 'whatif'
+  | 'pr'
+  | 'registry'
+  | 'governance';
 type GovernanceSubTab = 'exceptions' | 'drift';
 
 interface DashboardOverviewResponse {
@@ -50,7 +59,7 @@ interface DashboardOverviewResponse {
 
 export function App() {
   const { invoke, loading, error } = useForge();
-  const [activeTab, setActiveTab] = useState<NavTab>('rovo');
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [govSubTab, setGovSubTab] = useState<GovernanceSubTab>('exceptions');
   const [rovoEnabled, setRovoEnabled] = useState<boolean | null>(null);
 
@@ -122,8 +131,9 @@ export function App() {
     readonly hint: string;
     readonly badge?: number | undefined;
   }> = [
+    { id: 'home', label: 'Product Overview', hint: 'Platform & pipeline' },
     { id: 'rovo', label: 'Rovo Intelligence', hint: 'Conversational core' },
-    { id: 'overview', label: 'Overview', hint: 'Posture & queues' },
+    { id: 'overview', label: 'Dashboard', hint: 'Posture & queues' },
     { id: 'graph', label: 'Impact Cartographer', hint: `${graphData.nodes.length} nodes` },
     { id: 'whatif', label: 'What-If Studio', hint: 'Simulate flips' },
     { id: 'pr', label: 'PR Checks', hint: 'Bitbucket & diff gate' },
@@ -147,7 +157,20 @@ export function App() {
       <aside aria-label="Primary navigation" className="ad-nav-rail">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ padding: '0 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+            <button
+              type="button"
+              onClick={() => setActiveTab('home')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '9px',
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+            >
               <span
                 style={{
                   width: '26px',
@@ -172,7 +195,7 @@ export function App() {
                   Decision Intelligence
                 </div>
               </div>
-            </div>
+            </button>
           </div>
 
           <button
@@ -348,11 +371,27 @@ export function App() {
             </div>
           )}
 
+          {activeTab === 'home' && (
+            <LandingPage
+              actor={actor}
+              rovoEnabled={rovoEnabled}
+              totalDecisions={decisions.length}
+              approvedDecisions={decisions.filter((d) => d.status === 'Approved').length}
+              pendingDecisions={pendingDecisionsCount}
+              graphNodesCount={graphData.nodes.length}
+              graphEdgesCount={graphData.edges.length}
+              driftCount={driftRecords.length}
+              onNavigate={(tab) => setActiveTab(tab)}
+              onOpenNewDecision={() => setShowNewModal(true)}
+            />
+          )}
+
           {activeTab === 'rovo' && (
             <RovoIntelligenceCenter
               actor={actor}
               rovoEnabled={rovoEnabled}
               decisions={decisions}
+              graphData={graphData}
               onOpenDecision={(id) => setModalDecisionId(id)}
               onOpenNewDecision={() => setShowNewModal(true)}
               onNavigate={(tab) => setActiveTab(tab)}

@@ -447,4 +447,139 @@ describe('Real Phase 1 UI Components', () => {
       expect(screen.getByText('PR violates DEC-002 by introducing ioredis.')).toBeInTheDocument();
     });
   });
+
+  it('renders LandingPage CTAs, enters RovoIntelligenceCenter, runs an investigation, and handles + New Investigation cleanly', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => true);
+    const savedThreads: Array<Record<string, unknown>> = [
+      {
+        id: 'INV-old-1',
+        title: 'Existing Payment Cache Inquiry',
+        focusService: 'payment-processing-service',
+        createdBy: 'acc-owner',
+        createdAt: '2026-12-13T10:00:00Z',
+        updatedAt: '2026-12-13T10:05:00Z',
+        turns: [
+          {
+            id: 't-1',
+            query: 'What architectural decisions govern the payment service?',
+            createdAt: '2026-12-13T10:00:00Z',
+            result: {
+              query: 'What architectural decisions govern the payment service?',
+              intent: 'service_governance',
+              abstained: false,
+              headline: 'Retrieved 3 governing decision(s) across 1 matched service(s).',
+              answerBlocks: [
+                {
+                  heading: 'DEC-002: Payment services must not introduce Redis',
+                  detail: 'Governs payment-processing-service directly.',
+                  decisionIds: ['DEC-002'],
+                },
+              ],
+              matchedDecisions: [
+                {
+                  id: 'DEC-002',
+                  title: '[SAMPLE] Forbid Redis in payment services',
+                  status: 'Approved',
+                  score: 1,
+                  statement: 'Payment services must not introduce Redis.',
+                },
+              ],
+              graphPaths: [],
+              impactedServices: ['payment-processing-service'],
+              pendingApprovals: { decisions: [], exceptions: [] },
+              rovoPrompt: 'Discuss DEC-002',
+            },
+          },
+        ],
+      },
+    ];
+
+    mockInvoke.mockImplementation(async (fn: string, payload?: Record<string, unknown>) => {
+      if (fn === 'getCurrentActor') {
+        return { authenticated: true, accountId: 'acc-owner', displayName: 'Alice Proposer' };
+      }
+      if (fn === 'getDashboardOverview') return sampleOverview;
+      if (fn === 'listInvestigations') return [...savedThreads];
+      if (fn === 'runInvestigationTurn') {
+        const created = {
+          id: 'INV-new-2',
+          title: String(payload?.['query'] ?? 'New Thread'),
+          createdBy: 'acc-owner',
+          createdAt: '2026-12-14T10:00:00Z',
+          updatedAt: '2026-12-14T10:00:00Z',
+          turns: [
+            {
+              id: 't-new-1',
+              query: String(payload?.['query'] ?? ''),
+              createdAt: '2026-12-14T10:00:00Z',
+              result: {
+                query: String(payload?.['query'] ?? ''),
+                intent: 'change_impact',
+                abstained: false,
+                headline: 'Gate A verdict: CONFIRMED_VIOLATION (1 finding(s)).',
+                answerBlocks: [
+                  {
+                    heading: 'DEC-002: Payment services must not introduce Redis',
+                    detail: 'CONFIRMED_VIOLATION on payment-processing-service.',
+                    decisionIds: ['DEC-002'],
+                    verdict: 'CONFIRMED_VIOLATION',
+                  },
+                ],
+                matchedDecisions: [],
+                graphPaths: [],
+                impactedServices: ['payment-processing-service'],
+                pendingApprovals: { decisions: [], exceptions: [] },
+                rovoPrompt: 'Follow up in Rovo',
+              },
+            },
+          ],
+        };
+        savedThreads.unshift(created);
+        return { investigation: created, turn: created.turns[0] };
+      }
+      return {};
+    });
+
+    render(
+      <ThemeProvider>
+        <ForgeProvider>
+          <App />
+        </ForgeProvider>
+      </ThemeProvider>,
+    );
+
+    // Verify LandingPage renders first with Hero headline & CTA
+    await waitFor(() => {
+      expect(
+        screen.getByText('Engineering decisions. Intelligent impact. Enforceable governance.'),
+      ).toBeInTheDocument();
+    });
+
+    // Click primary Hero CTA -> opens Rovo Intelligence Center and loads saved thread INV-old-1
+    fireEvent.click(screen.getByText('Launch Rovo Intelligence'));
+    await waitFor(() => {
+      expect(screen.getByText('Retrieved 3 governing decision(s) across 1 matched service(s).')).toBeInTheDocument();
+    });
+
+    // Click "+ New" in Investigation sidebar -> MUST switch to clean New Draft Mode (NOT stay on old turn!)
+    fireEvent.click(screen.getByTestId('new-investigation-btn'));
+    await waitFor(() => {
+      expect(screen.getByText(/Start New Investigation/i)).toBeInTheDocument();
+      expect(screen.getByText('Suggested Engineering Investigations')).toBeInTheDocument();
+      expect(
+        screen.queryByText('Retrieved 3 governing decision(s) across 1 matched service(s).'),
+      ).not.toBeInTheDocument();
+    });
+
+    // Submit a prompt in New Draft Mode -> persists new investigation & renders answer
+    fireEvent.change(screen.getByLabelText('Ask Archon-Deciso Rovo Intelligence'), {
+      target: { value: 'What happens if we introduce Redis into the payment service?' },
+    });
+    fireEvent.click(screen.getByText('Investigate'));
+    await waitFor(() => {
+      expect(screen.getByText('Gate A verdict: CONFIRMED_VIOLATION (1 finding(s)).')).toBeInTheDocument();
+    });
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
 });

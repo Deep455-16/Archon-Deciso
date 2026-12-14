@@ -42,6 +42,21 @@ function cleanUuidOrSlug(raw: string): string {
   return raw.trim();
 }
 
+export class BitbucketApiError extends Error {
+  public readonly httpStatus: number;
+  public constructor(message: string, httpStatus: number) {
+    super(message);
+    this.name = 'BitbucketApiError';
+    this.httpStatus = httpStatus;
+  }
+}
+
+export type RepoSnapshotLookupResult =
+  | { readonly status: 'found'; readonly bundle: GovernanceSnapshotBundle }
+  | { readonly status: 'missing' }
+  | { readonly status: 'corrupted'; readonly error: string }
+  | { readonly status: 'error'; readonly error: string };
+
 export async function fetchPullRequestDetails(
   workspaceId: string,
   repoId: string,
@@ -54,8 +69,9 @@ export async function fetchPullRequestDetails(
     .requestBitbucket(route`/2.0/repositories/${ws}/${repo}/pullrequests/${pullRequestId}`);
 
   if (!res.ok) {
-    throw new Error(
+    throw new BitbucketApiError(
       `Bitbucket PR lookup failed (${res.status}) for ${ws}/${repo}#${pullRequestId}.`,
+      res.status,
     );
   }
 
@@ -83,8 +99,9 @@ export async function fetchPullRequestDiff(
     .requestBitbucket(route`/2.0/repositories/${ws}/${repo}/pullrequests/${pullRequestId}/diff`);
 
   if (!res.ok) {
-    throw new Error(
+    throw new BitbucketApiError(
       `Bitbucket PR diff lookup failed (${res.status}) for ${ws}/${repo}#${pullRequestId}.`,
+      res.status,
     );
   }
   return res.text();
@@ -94,7 +111,7 @@ export async function fetchRepoGovernanceSnapshot(
   workspaceId: string,
   repoId: string,
   commitOrBranch: string,
-): Promise<GovernanceSnapshotBundle | null> {
+): Promise<RepoSnapshotLookupResult> {
   const ws = cleanUuidOrSlug(workspaceId);
   const repo = cleanUuidOrSlug(repoId);
   const ref = commitOrBranch.trim() || 'HEAD';
@@ -105,14 +122,41 @@ export async function fetchRepoGovernanceSnapshot(
       .requestBitbucket(
         route`/2.0/repositories/${ws}/${repo}/src/${ref}/.archon-deciso/governance.json`,
       );
+    if (res.status === 404) {
+      return { status: 'missing' };
+    }
     if (!res.ok) {
-      return null;
+      return {
+        status: 'error',
+        error: `Bitbucket API returned HTTP ${res.status} reading .archon-deciso/governance.json.`,
+      };
     }
     const text = await res.text();
-    if (!text.trim()) return null;
-    return parseGovernanceSnapshotBundle(text);
-  } catch {
-    return null;
+    if (!text.trim()) {
+      return {
+        status: 'corrupted',
+        error: '.archon-deciso/governance.json exists in repository but is empty.',
+      };
+    }
+    try {
+      return { status: 'found', bundle: parseGovernanceSnapshotBundle(text) };
+    } catch (parseErr) {
+      return {
+        status: 'corrupted',
+        error:
+          parseErr instanceof Error
+            ? parseErr.message
+            : 'Invalid or tampered .archon-deciso/governance.json snapshot.',
+      };
+    }
+  } catch (err) {
+    return {
+      status: 'error',
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Network error fetching .archon-deciso/governance.json.',
+    };
   }
 }
 

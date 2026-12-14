@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { rovo } from '@forge/bridge';
 import { useForge } from '../../hooks/ForgeProvider';
 import {
+  formatShortDate,
   SHARED_STYLES,
   statusBadgeStyle,
   THEME,
   type UiActor,
   type UiDecision,
+  type UiGraphData,
 } from '../theme/styles';
 
 interface InvestigationResponse {
@@ -56,29 +58,44 @@ interface InvestigationResponse {
   readonly rovoPrompt: string;
 }
 
-interface ConversationTurn {
+interface PersistedTurn {
   readonly id: string;
-  readonly question: string;
+  readonly query: string;
   readonly issueKey?: string | undefined;
-  readonly timestamp: string;
-  readonly response: InvestigationResponse;
+  readonly focusService?: string | undefined;
+  readonly createdAt: string;
+  readonly result: InvestigationResponse;
+}
+
+interface PersistedInvestigation {
+  readonly id: string;
+  readonly title: string;
+  readonly focusService?: string | undefined;
+  readonly issueKey?: string | undefined;
+  readonly createdBy: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly turns: readonly PersistedTurn[];
 }
 
 interface RovoIntelligenceCenterProps {
   readonly actor: UiActor;
   readonly rovoEnabled: boolean | null;
   readonly decisions: readonly UiDecision[];
+  readonly graphData?: UiGraphData | undefined;
   readonly onOpenDecision: (decisionId: string) => void;
   readonly onOpenNewDecision: () => void;
-  readonly onNavigate: (tab: 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr') => void;
+  readonly onNavigate: (
+    tab: 'home' | 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr',
+  ) => void;
 }
 
 const STARTER_PROMPTS = [
   'What architectural decisions govern the payment service?',
   'What happens if we introduce Redis into the payment service?',
-  'Which existing decisions conflict with introducing MongoDB to ledger-service?',
   'What services will be affected if we modify payment-processing-service?',
-  'Which decisions are awaiting my approval?',
+  'Why was PAY-101 flagged by Gate A?',
+  'Which architectural decisions require approval?',
   'Simulate replacing DEC-002.',
 ];
 
@@ -86,42 +103,196 @@ export function RovoIntelligenceCenter({
   actor,
   rovoEnabled,
   decisions,
+  graphData,
   onOpenDecision,
   onOpenNewDecision,
   onNavigate,
 }: RovoIntelligenceCenterProps) {
   const { invoke } = useForge();
+  const [investigations, setInvestigations] = useState<PersistedInvestigation[]>([]);
+  const [activeInvestigationId, setActiveInvestigationId] = useState<string | null>(null);
+  const [isNewDraftMode, setIsNewDraftMode] = useState(true);
+
+  // Composer / New Investigation Draft controls
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftFocusService, setDraftFocusService] = useState('');
+  const [draftIssueKey, setDraftIssueKey] = useState('');
   const [query, setQuery] = useState('');
-  const [issueKey, setIssueKey] = useState('');
-  const [turns, setTurns] = useState<ConversationTurn[]>([]);
-  const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
+
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [running, setRunning] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [rovoNotice, setRovoNotice] = useState<string | null>(null);
 
-  const activeTurn =
-    turns.find((t) => t.id === selectedTurnId) ?? turns[turns.length - 1] ?? null;
+  const serviceOptions = (graphData?.nodes ?? [])
+    .filter((n) => n.type !== 'decision')
+    .map((n) => n.name);
 
-  const runInvestigation = async (rawPrompt: string) => {
-    const clean = rawPrompt.trim();
-    if (!clean || running) return;
-    setRunning(true);
+  const loadHistory = useCallback(
+    async (selectLatestIfIdle = false) => {
+      setLoadingHistory(true);
+      try {
+        const res = await invoke('listInvestigations', {});
+        if (Array.isArray(res)) {
+          const list = res as PersistedInvestigation[];
+          setInvestigations(list);
+          if (selectLatestIfIdle && list.length > 0 && !activeInvestigationId && isNewDraftMode) {
+            const first = list[0];
+            if (first) {
+              setActiveInvestigationId(first.id);
+              setIsNewDraftMode(false);
+            }
+          }
+        }
+      } catch {
+        // Non-fatal on mount if storage is unavailable
+      } finally {
+        setLoadingHistory(false);
+      }
+    },
+    [activeInvestigationId, invoke, isNewDraftMode],
+  );
+
+  const hasInitializedRef = useRef(false);
+
+  useEffect(() => {
+    if (hasInitializedRef.current) return;
+    hasInitializedRef.current = true;
+    void loadHistory(true);
+  }, [loadHistory]);
+
+  const activeInvestigation = isNewDraftMode
+    ? null
+    : investigations.find((inv) => inv.id === activeInvestigationId) ?? null;
+
+  const latestTurn: PersistedTurn | null =
+    activeInvestigation && activeInvestigation.turns.length > 0
+      ? (activeInvestigation.turns[activeInvestigation.turns.length - 1] ?? null)
+      : null;
+
+  const handleStartNew = () => {
+    setIsNewDraftMode(true);
+    setActiveInvestigationId(null);
+    setDraftTitle('');
+    setDraftFocusService('');
+    setDraftIssueKey('');
+    setQuery('');
+    setConfirmDeleteId(null);
     setErrorMsg(null);
     setRovoNotice(null);
+  };
+
+  const handleCreateEmptyThread = async () => {
+    setErrorMsg(null);
+    setRunning(true);
     try {
-      const payload: { query: string; issueKey?: string } = { query: clean };
-      if (issueKey.trim()) payload.issueKey = issueKey.trim().toUpperCase();
-      const res = (await invoke('investigateQuery', payload)) as InvestigationResponse;
-      const turn: ConversationTurn = {
-        id: `turn-${Date.now()}`,
-        question: clean,
-        issueKey: payload.issueKey,
-        timestamp: new Date().toISOString(),
-        response: res,
-      };
-      setTurns((prev) => [...prev, turn]);
-      setSelectedTurnId(turn.id);
-      setQuery('');
+      const created = (await invoke('createInvestigation', {
+        title: draftTitle.trim() || undefined,
+        focusService: draftFocusService.trim() || undefined,
+        issueKey: draftIssueKey.trim().toUpperCase() || undefined,
+      })) as PersistedInvestigation;
+      if (created && created.id) {
+        setInvestigations((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
+        setActiveInvestigationId(created.id);
+        setIsNewDraftMode(false);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to create investigation.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleDeleteInvestigation = async (investigationId: string) => {
+    setDeletingId(investigationId);
+    setErrorMsg(null);
+    try {
+      await invoke('deleteInvestigation', { investigationId });
+      setInvestigations((prev) => prev.filter((inv) => inv.id !== investigationId));
+      setConfirmDeleteId(null);
+      if (activeInvestigationId === investigationId) {
+        handleStartNew();
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete investigation.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const runInvestigation = async (questionText: string) => {
+    const trimmed = questionText.trim();
+    if (!trimmed) return;
+    setErrorMsg(null);
+    setRovoNotice(null);
+    setRunning(true);
+
+    try {
+      const targetInvestigationId = !isNewDraftMode && activeInvestigation ? activeInvestigation.id : undefined;
+      const effectiveIssueKey = (targetInvestigationId
+        ? activeInvestigation?.issueKey
+        : draftIssueKey
+      )?.trim();
+      const effectiveFocusService = (targetInvestigationId
+        ? activeInvestigation?.focusService
+        : draftFocusService
+      )?.trim();
+
+      const res = (await invoke('runInvestigationTurn', {
+        ...(targetInvestigationId ? { investigationId: targetInvestigationId } : {}),
+        ...(isNewDraftMode && draftTitle.trim() ? { title: draftTitle.trim() } : {}),
+        ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
+        ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
+        query: trimmed,
+      })) as { investigation?: PersistedInvestigation; turn?: PersistedTurn };
+
+      if (res && res.investigation && res.turn) {
+        const updatedInv = res.investigation;
+        setInvestigations((prev) => [
+          updatedInv,
+          ...prev.filter((item) => item.id !== updatedInv.id),
+        ]);
+        setActiveInvestigationId(updatedInv.id);
+        setIsNewDraftMode(false);
+        setQuery('');
+      } else {
+        // Fallback for unit mocks implementing only `investigateQuery`
+        const fallback = (await invoke('investigateQuery', {
+          query: trimmed,
+          ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
+          ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
+        })) as InvestigationResponse;
+        const nowIso = new Date().toISOString();
+        const syntheticTurn: PersistedTurn = {
+          id: `turn-${Date.now()}`,
+          query: trimmed,
+          ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
+          ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
+          createdAt: nowIso,
+          result: fallback,
+        };
+        const newInv: PersistedInvestigation = {
+          id: targetInvestigationId ?? `INV-${Date.now()}`,
+          title:
+            targetInvestigationId && activeInvestigation
+              ? activeInvestigation.title
+              : draftTitle.trim() || trimmed.slice(0, 72),
+          ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
+          ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
+          createdBy: actor.accountId ?? 'anonymous',
+          createdAt: activeInvestigation?.createdAt ?? nowIso,
+          updatedAt: nowIso,
+          turns: targetInvestigationId && activeInvestigation
+            ? [...activeInvestigation.turns, syntheticTurn]
+            : [syntheticTurn],
+        };
+        setInvestigations((prev) => [newInv, ...prev.filter((i) => i.id !== newInv.id)]);
+        setActiveInvestigationId(newInv.id);
+        setIsNewDraftMode(false);
+        setQuery('');
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Investigation failed.');
     } finally {
@@ -131,6 +302,12 @@ export function RovoIntelligenceCenter({
 
   const openInRovoChat = async (promptText: string) => {
     setRovoNotice(null);
+    if (rovoEnabled === false) {
+      setRovoNotice(
+        'Atlassian Rovo Chat is disabled on this Jira site. Deterministic intelligence above remains active.',
+      );
+      return;
+    }
     try {
       await rovo.open({
         type: 'forge',
@@ -141,77 +318,170 @@ export function RovoIntelligenceCenter({
     } catch (err) {
       setRovoNotice(
         err instanceof Error
-          ? `Rovo Chat bridge returned: ${err.message}`
-          : 'Unable to open Rovo Chat in this Jira context.',
+          ? `Unable to launch Rovo chat panel: ${err.message}`
+          : 'Unable to open Rovo panel in this environment.',
       );
     }
   };
 
   return (
     <div className="ad-responsive-rovo">
-      {/* Left Rail: Investigation Threads & Quick Actions */}
+      {/* Left Column: Persisted Investigations Sidebar */}
       <aside
         style={{
           ...SHARED_STYLES['card'],
+          minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',
           padding: '14px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
           <span style={{ fontSize: '12px', fontWeight: 700, color: THEME.textPrimary }}>
-            Investigations
+            Investigations ({investigations.length})
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedTurnId(null);
-              setQuery('');
-            }}
-            style={{ ...SHARED_STYLES['btnSecondary'], padding: '4px 8px', fontSize: '11px' }}
-          >
-            + New
-          </button>
+          <div style={{ display: 'flex', gap: '4px' }}>
+            <button
+              type="button"
+              onClick={() => void loadHistory(false)}
+              disabled={loadingHistory}
+              aria-label="Refresh investigations"
+              title="Refresh persisted investigations"
+              style={{ ...SHARED_STYLES['btnSecondary'], padding: '4px 8px', fontSize: '11px' }}
+            >
+              {loadingHistory ? '...' : '↻'}
+            </button>
+            <button
+              type="button"
+              onClick={handleStartNew}
+              data-testid="new-investigation-btn"
+              style={{ ...SHARED_STYLES['btnPrimary'], padding: '4px 9px', fontSize: '11px' }}
+            >
+              + New
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', flex: 1 }}>
-          {turns.length === 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, overflowY: 'auto' }}>
+          {investigations.length === 0 ? (
             <div style={{ fontSize: '12px', color: THEME.textMuted, lineHeight: 1.5 }}>
-              Ask a natural-language question or select a starter prompt to inspect your engineering architecture with Rovo + Gate A.
+              Start an engineering investigation to query decisions, dependencies, conflicts, or Gate A verdicts. All threads persist in Forge KVS.
             </div>
           ) : (
-            [...turns].reverse().map((t) => {
-              const active = activeTurn?.id === t.id;
+            investigations.map((inv) => {
+              const active = !isNewDraftMode && inv.id === activeInvestigationId;
+              const confirming = confirmDeleteId === inv.id;
               return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSelectedTurnId(t.id)}
+                <div
+                  key={inv.id}
                   style={{
-                    textAlign: 'left',
-                    padding: '8px 10px',
                     borderRadius: '7px',
                     border: `1px solid ${active ? THEME.borderAccent : THEME.border}`,
                     background: active ? THEME.accentSoft : THEME.bgInput,
-                    color: active ? THEME.textPrimary : THEME.textSecondary,
-                    fontSize: '12px',
-                    cursor: 'pointer',
+                    padding: '8px 10px',
+                    minWidth: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
                   }}
                 >
-                  <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {t.question}
-                  </div>
-                  <div style={{ fontSize: '10px', color: THEME.textMuted, marginTop: '3px' }}>
-                    {t.response.matchedDecisions.length} citation(s) · {t.response.intent}
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNewDraftMode(false);
+                      setActiveInvestigationId(inv.id);
+                      setConfirmDeleteId(null);
+                      setErrorMsg(null);
+                    }}
+                    style={{
+                      width: '100%',
+                      minWidth: 0,
+                      textAlign: 'left',
+                      background: 'transparent',
+                      border: 'none',
+                      padding: 0,
+                      color: active ? THEME.textPrimary : THEME.textSecondary,
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {inv.title}
+                    </div>
+                    <div style={{ fontSize: '10px', color: THEME.textMuted, marginTop: '3px' }}>
+                      {inv.turns.length} turn(s)
+                      {inv.focusService ? ` · ${inv.focusService}` : ''}
+                      {inv.issueKey ? ` · ${inv.issueKey}` : ''} · {formatShortDate(inv.updatedAt)}
+                    </div>
+                  </button>
+
+                  {confirming ? (
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        disabled={deletingId === inv.id}
+                        onClick={() => void handleDeleteInvestigation(inv.id)}
+                        style={{
+                          ...SHARED_STYLES['btnDanger'],
+                          padding: '3px 7px',
+                          fontSize: '10px',
+                        }}
+                      >
+                        {deletingId === inv.id ? 'Deleting...' : 'Confirm Delete'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        style={{
+                          ...SHARED_STYLES['btnSecondary'],
+                          padding: '3px 7px',
+                          fontSize: '10px',
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(inv.id)}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: THEME.textMuted,
+                          fontSize: '10px',
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </div>
               );
             })
           )}
         </div>
 
-        <div style={{ borderTop: `1px solid ${THEME.border}`, paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <div
+          style={{
+            borderTop: `1px solid ${THEME.border}`,
+            paddingTop: '10px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+          }}
+        >
           <div style={{ fontSize: '11px', fontWeight: 600, color: THEME.textMuted, textTransform: 'uppercase' }}>
             Direct Workflows
           </div>
@@ -231,6 +501,7 @@ export function RovoIntelligenceCenter({
       <section
         style={{
           ...SHARED_STYLES['card'],
+          minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
           gap: '14px',
@@ -239,7 +510,7 @@ export function RovoIntelligenceCenter({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span
                 style={{
                   ...SHARED_STYLES['badge'],
@@ -260,217 +531,317 @@ export function RovoIntelligenceCenter({
                 {rovoEnabled === null
                   ? 'Checking Rovo...'
                   : rovoEnabled
-                    ? 'Rovo Agent Connected'
+                    ? 'Rovo Agent Connected (10 Actions)'
                     : 'Rovo Chat Disabled on Site (Deterministic Engine Active)'}
               </span>
             </div>
             <h2 style={{ margin: '8px 0 4px', fontSize: '20px', fontWeight: 700, color: THEME.textPrimary }}>
-              Hello, {actor.displayName.split(' ')[0] || 'Engineer'} — Ask Archon-Deciso
+              {activeInvestigation
+                ? activeInvestigation.title
+                : `Hello, ${actor.displayName.split(' ')[0] || 'Engineer'} — Start New Investigation`}
             </h2>
             <p style={{ margin: 0, fontSize: '13px', color: THEME.textSecondary }}>
-              Deterministic graph & Gate A reasoning runs first against {decisions.length} persisted decisions; launch Atlassian Rovo Chat anytime for conversational follow-up.
+              Deterministic graph & Gate A reasoning runs first against {decisions.length} persisted decisions; follow-ups preserve thread context and launch Atlassian Rovo Chat anytime.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              void openInRovoChat(
-                activeTurn?.response.rovoPrompt ??
-                  'Summarize active architectural decisions and pending governance reviews in Archon-Deciso.',
-              )
-            }
-            style={SHARED_STYLES['btnSecondary']}
-          >
-            Open Rovo Agent Chat ↗
-          </button>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {!isNewDraftMode && (
+              <button type="button" onClick={handleStartNew} style={SHARED_STYLES['btnSecondary']}>
+                + New Thread
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                void openInRovoChat(
+                  latestTurn?.result.rovoPrompt ??
+                    'Summarize active architectural decisions and pending governance reviews in Archon-Deciso.',
+                )
+              }
+              style={SHARED_STYLES['btnSecondary']}
+            >
+              Open Rovo Agent Chat ↗
+            </button>
+          </div>
         </div>
 
         {errorMsg && <div style={SHARED_STYLES['errorBanner']}>{errorMsg}</div>}
         {rovoNotice && <div style={SHARED_STYLES['errorBanner']}>{rovoNotice}</div>}
 
-        {/* Conversation Feed or Welcome Starters */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto' }}>
-          {!activeTurn ? (
+        {/* New Draft Mode Panel vs Active Persisted Conversation Thread */}
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' }}>
+          {isNewDraftMode || !activeInvestigation ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: '10px',
+                  background: THEME.bgRail,
+                  border: `1px solid ${THEME.border}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: THEME.textPrimary }}>
+                    New Investigation Scope (Optional)
+                  </div>
+                  <button
+                    type="button"
+                    disabled={running}
+                    onClick={() => void handleCreateEmptyThread()}
+                    style={{ ...SHARED_STYLES['btnSecondary'], padding: '4px 10px', fontSize: '11px' }}
+                  >
+                    Create Empty Thread
+                  </button>
+                </div>
+                <div className="ad-responsive-equal-2col" style={{ gap: '8px' }}>
+                  <input
+                    type="text"
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    placeholder="Investigation title (auto-named from 1st prompt if blank)"
+                    aria-label="New investigation title"
+                    style={SHARED_STYLES['input']}
+                  />
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
+                    <select
+                      aria-label="Focus service"
+                      value={draftFocusService}
+                      onChange={(e) => setDraftFocusService(e.target.value)}
+                      style={{ ...SHARED_STYLES['select'], flex: '1 1 160px', minWidth: 0 }}
+                    >
+                      <option value="">All services (auto-detect)</option>
+                      {serviceOptions.map((svc) => (
+                        <option key={svc} value={svc}>
+                          {svc}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={draftIssueKey}
+                      onChange={(e) => setDraftIssueKey(e.target.value)}
+                      placeholder="Issue key (e.g. PAY-101)"
+                      aria-label="Focus Jira issue key"
+                      style={{ ...SHARED_STYLES['input'], flex: '0 1 145px', minWidth: 0 }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: '18px',
+                  borderRadius: '10px',
+                  background: THEME.bgRail,
+                  border: `1px solid ${THEME.border}`,
+                }}
+              >
+                <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textSecondary, marginBottom: '12px' }}>
+                  Suggested Engineering Investigations
+                </div>
+                <div className="ad-responsive-equal-2col" style={{ gap: '8px' }}>
+                  {STARTER_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      disabled={running}
+                      onClick={() => void runInvestigation(prompt)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: `1px solid ${THEME.border}`,
+                        background: THEME.bgSurface,
+                        color: THEME.textPrimary,
+                        fontSize: '12px',
+                        lineHeight: 1.45,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span style={{ color: THEME.accentBright, marginRight: '6px' }}>✦</span>
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : activeInvestigation.turns.length === 0 ? (
             <div
               style={{
                 padding: '22px',
                 borderRadius: '10px',
                 background: THEME.bgRail,
                 border: `1px solid ${THEME.border}`,
+                fontSize: '13px',
+                color: THEME.textSecondary,
               }}
             >
-              <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textSecondary, marginBottom: '12px' }}>
-                Suggested Engineering Investigations
-              </div>
-              <div className="ad-responsive-equal-2col" style={{ gap: '8px' }}>
-                {STARTER_PROMPTS.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => void runInvestigation(prompt)}
-                    style={{
-                      textAlign: 'left',
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: `1px solid ${THEME.border}`,
-                      background: THEME.bgSurface,
-                      color: THEME.textPrimary,
-                      fontSize: '12px',
-                      lineHeight: 1.45,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <span style={{ color: THEME.accentBright, marginRight: '6px' }}>✦</span>
-                    {prompt}
-                  </button>
-                ))}
-              </div>
+              Thread ready. Ask your first question below using the deterministic engine & Rovo grounding.
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {/* User Question Bubble */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <div
-                  style={{
-                    maxWidth: '82%',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    background: THEME.accentSoft,
-                    border: `1px solid ${THEME.borderAccent}`,
-                    color: '#EEF2FF',
-                    fontSize: '13px',
-                    fontWeight: 500,
-                  }}
-                >
-                  {activeTurn.question}
-                  {activeTurn.issueKey && (
-                    <span style={{ ...SHARED_STYLES['code'], marginLeft: '8px' }}>
-                      {activeTurn.issueKey}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Grounded Engine + Rovo Answer */}
-              <div
-                style={{
-                  ...SHARED_STYLES['cardElevated'],
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: THEME.textPrimary }}>
-                    {activeTurn.response.headline}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void openInRovoChat(activeTurn.response.rovoPrompt)}
-                    style={{ ...SHARED_STYLES['btnPrimary'], padding: '5px 10px', fontSize: '12px' }}
-                  >
-                    Continue in Rovo ↗
-                  </button>
-                </div>
-
-                {activeTurn.response.abstained ? (
+            activeInvestigation.turns.map((turn) => (
+              <div key={turn.id} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {/* User Question Bubble */}
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <div
                     style={{
-                      padding: '12px',
-                      borderRadius: '8px',
-                      background: THEME.bgInput,
-                      border: `1px solid ${THEME.border}`,
+                      maxWidth: '84%',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      background: THEME.accentSoft,
+                      border: `1px solid ${THEME.borderAccent}`,
+                      color: THEME.accentText,
                       fontSize: '13px',
-                      color: THEME.amber,
+                      fontWeight: 500,
                     }}
                   >
-                    Evidence check abstained: no recorded decisions or dependency paths matched this query. Create a real decision in the Registry if this area should be governed.
+                    {turn.query}
+                    {turn.issueKey && (
+                      <span style={{ ...SHARED_STYLES['code'], marginLeft: '8px' }}>
+                        {turn.issueKey}
+                      </span>
+                    )}
+                    {turn.focusService && (
+                      <span style={{ ...SHARED_STYLES['code'], marginLeft: '6px' }}>
+                        {turn.focusService}
+                      </span>
+                    )}
                   </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {activeTurn.response.answerBlocks.map((block, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          background: THEME.bgInput,
-                          border: `1px solid ${THEME.border}`,
-                        }}
+                </div>
+
+                {/* Grounded Engine + Rovo Answer */}
+                <div
+                  style={{
+                    ...SHARED_STYLES['cardElevated'],
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: THEME.textPrimary }}>
+                      {turn.result.headline}
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => void openInRovoChat(turn.result.rovoPrompt)}
+                        style={{ ...SHARED_STYLES['btnPrimary'], padding: '5px 10px', fontSize: '12px' }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
-                          <strong style={{ fontSize: '13px', color: THEME.textPrimary }}>
-                            {block.heading}
-                          </strong>
-                          {block.verdict && (
-                            <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(block.verdict) }}>
-                              {block.verdict}
-                            </span>
+                        Continue in Rovo ↗
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('whatif')}
+                        style={{ ...SHARED_STYLES['btnSecondary'], padding: '5px 10px', fontSize: '12px' }}
+                      >
+                        What-If
+                      </button>
+                    </div>
+                  </div>
+
+                  {turn.result.abstained ? (
+                    <div
+                      style={{
+                        padding: '12px',
+                        borderRadius: '8px',
+                        background: THEME.bgInput,
+                        border: `1px solid ${THEME.border}`,
+                        fontSize: '13px',
+                        color: THEME.amberText,
+                      }}
+                    >
+                      Evidence check abstained: no recorded decisions or dependency paths matched this query. Create a real decision in the Registry if this area should be governed.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {turn.result.answerBlocks.map((block, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: THEME.bgInput,
+                            border: `1px solid ${THEME.border}`,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                            <strong style={{ fontSize: '13px', color: THEME.textPrimary }}>
+                              {block.heading}
+                            </strong>
+                            {block.verdict && (
+                              <span style={{ ...SHARED_STYLES['badge'], ...statusBadgeStyle(block.verdict) }}>
+                                {block.verdict}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '12px', color: THEME.textSecondary, lineHeight: 1.55 }}>
+                            {block.detail}
+                          </div>
+                          {block.decisionIds.length > 0 && (
+                            <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
+                              {block.decisionIds.map((id) => (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  onClick={() => onOpenDecision(id)}
+                                  style={{
+                                    ...SHARED_STYLES['code'],
+                                    cursor: 'pointer',
+                                    borderColor: THEME.borderAccent,
+                                  }}
+                                >
+                                  Inspect {id}
+                                </button>
+                              ))}
+                            </div>
                           )}
                         </div>
-                        <div style={{ fontSize: '12px', color: THEME.textSecondary, lineHeight: 1.55 }}>
-                          {block.detail}
-                        </div>
-                        {block.decisionIds.length > 0 && (
-                          <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
-                            {block.decisionIds.map((id) => (
-                              <button
-                                key={id}
-                                type="button"
-                                onClick={() => onOpenDecision(id)}
-                                style={{
-                                  ...SHARED_STYLES['code'],
-                                  cursor: 'pointer',
-                                  borderColor: THEME.borderAccent,
-                                }}
-                              >
-                                Inspect {id}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {activeTurn.response.pendingApprovals.decisions.length > 0 &&
-                  activeTurn.response.intent === 'pending_approvals' && (
-                    <div style={{ borderTop: `1px solid ${THEME.border}`, paddingTop: '10px' }}>
-                      <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textSecondary, marginBottom: '6px' }}>
-                        Awaiting Review
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        {activeTurn.response.pendingApprovals.decisions.map((p) => (
-                          <div
-                            key={p.id}
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              padding: '8px 10px',
-                              borderRadius: '7px',
-                              background: THEME.bgInput,
-                              fontSize: '12px',
-                            }}
-                          >
-                            <span>
-                              <code style={SHARED_STYLES['code']}>{p.id}</code> {p.title} ({p.approvals}/{p.quorum})
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onOpenDecision(p.id)}
-                              style={{ ...SHARED_STYLES['btnSecondary'], padding: '4px 9px', fontSize: '11px' }}
-                            >
-                              {p.userCanApprove ? 'Review & Approve' : 'View'}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
+                      ))}
                     </div>
                   )}
+
+                  {turn.result.pendingApprovals.decisions.length > 0 &&
+                    turn.result.intent === 'pending_approvals' && (
+                      <div style={{ borderTop: `1px solid ${THEME.border}`, paddingTop: '10px' }}>
+                        <div style={{ fontSize: '12px', fontWeight: 600, color: THEME.textSecondary, marginBottom: '6px' }}>
+                          Awaiting Review
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          {turn.result.pendingApprovals.decisions.map((p) => (
+                            <div
+                              key={p.id}
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                padding: '8px 10px',
+                                borderRadius: '7px',
+                                background: THEME.bgInput,
+                                fontSize: '12px',
+                              }}
+                            >
+                              <span>
+                                <code style={SHARED_STYLES['code']}>{p.id}</code> {p.title} ({p.approvals}/{p.quorum})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onOpenDecision(p.id)}
+                                style={{ ...SHARED_STYLES['btnSecondary'], padding: '4px 9px', fontSize: '11px' }}
+                              >
+                                {p.userCanApprove ? 'Review & Approve' : 'View'}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                </div>
               </div>
-            </div>
+            ))
           )}
         </div>
 
@@ -495,24 +866,30 @@ export function RovoIntelligenceCenter({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Ask about services, architectural decisions, Gate A violations, approvals, or what-if scenarios..."
+              placeholder={
+                !isNewDraftMode && activeInvestigation
+                  ? 'Ask a follow-up question in this investigation thread...'
+                  : 'Ask about services, architectural decisions, Gate A violations, approvals, or what-if scenarios...'
+              }
               aria-label="Ask Archon-Deciso Rovo Intelligence"
               style={{ ...SHARED_STYLES['input'], flex: 1 }}
             />
-            <input
-              type="text"
-              value={issueKey}
-              onChange={(e) => setIssueKey(e.target.value)}
-              placeholder="Issue key (opt)"
-              aria-label="Optional Jira issue key"
-              style={{ ...SHARED_STYLES['input'], width: '130px' }}
-            />
+            {isNewDraftMode && (
+              <input
+                type="text"
+                value={draftIssueKey}
+                onChange={(e) => setDraftIssueKey(e.target.value)}
+                placeholder="Issue key (opt)"
+                aria-label="Optional Jira issue key"
+                style={{ ...SHARED_STYLES['input'], width: '130px' }}
+              />
+            )}
             <button
               type="submit"
               disabled={running || !query.trim()}
               style={SHARED_STYLES['btnPrimary']}
             >
-              {running ? 'Analyzing...' : 'Investigate'}
+              {running ? 'Analyzing...' : !isNewDraftMode && activeInvestigation ? 'Ask Follow-Up' : 'Investigate'}
             </button>
           </div>
         </form>
@@ -522,6 +899,7 @@ export function RovoIntelligenceCenter({
       <aside
         style={{
           ...SHARED_STYLES['card'],
+          minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',
@@ -532,7 +910,7 @@ export function RovoIntelligenceCenter({
           Sources & Structural Evidence
         </div>
 
-        {!activeTurn ? (
+        {!latestTurn ? (
           <div style={{ fontSize: '12px', color: THEME.textMuted, lineHeight: 1.55 }}>
             Cited decisions, relationship graph hops, and impacted services appear here whenever you run an investigation.
           </div>
@@ -540,13 +918,13 @@ export function RovoIntelligenceCenter({
           <>
             <div>
               <div style={{ fontSize: '11px', color: THEME.textMuted, marginBottom: '6px' }}>
-                Cited Decisions ({activeTurn.response.matchedDecisions.length})
+                Cited Decisions ({latestTurn.result.matchedDecisions.length})
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                {activeTurn.response.matchedDecisions.length === 0 ? (
+                {latestTurn.result.matchedDecisions.length === 0 ? (
                   <div style={{ fontSize: '12px', color: THEME.textMuted }}>None</div>
                 ) : (
-                  activeTurn.response.matchedDecisions.map((d) => (
+                  latestTurn.result.matchedDecisions.map((d) => (
                     <button
                       key={d.id}
                       type="button"
@@ -575,15 +953,36 @@ export function RovoIntelligenceCenter({
               </div>
             </div>
 
+            {latestTurn.result.impactedServices.length > 0 && (
+              <div>
+                <div style={{ fontSize: '11px', color: THEME.textMuted, marginBottom: '6px' }}>
+                  Impacted Services ({latestTurn.result.impactedServices.length})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                  {latestTurn.result.impactedServices.map((svc) => (
+                    <span
+                      key={svc}
+                      style={{
+                        ...SHARED_STYLES['code'],
+                        fontSize: '11px',
+                      }}
+                    >
+                      {svc}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div>
               <div style={{ fontSize: '11px', color: THEME.textMuted, marginBottom: '6px' }}>
-                Graph Traversal Paths ({activeTurn.response.graphPaths.length})
+                Graph Traversal Paths ({latestTurn.result.graphPaths.length})
               </div>
-              {activeTurn.response.graphPaths.length === 0 ? (
+              {latestTurn.result.graphPaths.length === 0 ? (
                 <div style={{ fontSize: '12px', color: THEME.textMuted }}>No graph paths traversed</div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {activeTurn.response.graphPaths.map((gp, idx) => (
+                  {latestTurn.result.graphPaths.map((gp, idx) => (
                     <div
                       key={idx}
                       style={{
@@ -594,6 +993,7 @@ export function RovoIntelligenceCenter({
                         fontSize: '11px',
                         color: THEME.cyanText,
                         fontFamily: 'monospace',
+                        overflowWrap: 'anywhere',
                       }}
                     >
                       {gp.formatted}

@@ -11,6 +11,7 @@ const mockBitbucketState = vi.hoisted(() => ({
   postedCalls: 0,
   updatedCalls: 0,
   repoSnapshotJson: null as string | null,
+  diffStatus: 200,
   prTitle: 'feat(payments): introduce ioredis for distributed locks',
   prDescription: 'Adds ioredis client into payment-processing-service.',
   prDiff: [
@@ -65,6 +66,13 @@ vi.mock('@forge/api', () => ({
           }
 
           if (url.endsWith('/diff')) {
+            if (mockBitbucketState.diffStatus !== 200) {
+              return {
+                ok: false,
+                status: mockBitbucketState.diffStatus,
+                text: async () => 'Diff unavailable',
+              };
+            }
             return {
               ok: true,
               status: 200,
@@ -141,6 +149,7 @@ describe('Bitbucket Forge App — Advisory Pull Request Checks (Phase 2)', () =>
     mockBitbucketState.postedCalls = 0;
     mockBitbucketState.updatedCalls = 0;
     mockBitbucketState.repoSnapshotJson = null;
+    mockBitbucketState.diffStatus = 200;
     mockBitbucketState.prTitle = 'feat(payments): introduce ioredis for distributed locks';
     mockBitbucketState.prDescription = 'Adds ioredis client into payment-processing-service.';
     mockBitbucketState.prDiff = [
@@ -250,10 +259,54 @@ describe('Bitbucket Forge App — Advisory Pull Request Checks (Phase 2)', () =>
     ].join('\n');
 
     const res = await prEventTrigger(baseEvent);
+    expect(res.analysisStatus).toBe('evaluated');
     expect(res.verdict).toBe('CONFIRMED_VIOLATION');
     const body = mockBitbucketState.comments[0]!.content.raw;
     expect(body).toContain(dec.id);
     expect(body).toContain('bunyan');
     expect(body).toContain('.archon-deciso/governance.json');
+  });
+
+  it('surfaces ANALYSIS FAILED transparently (no silent SAMPLE fallback) when .archon-deciso/governance.json is corrupted', async () => {
+    mockBitbucketState.repoSnapshotJson = JSON.stringify({
+      format: 'archon-deciso.governance-snapshot.v1',
+      decisions: [],
+      sha256: 'tampered-digest',
+    });
+
+    const triggerRes = await prEventTrigger(baseEvent);
+    expect(triggerRes.processed).toBe(true);
+    expect(triggerRes.analysisStatus).toBe('failed');
+    expect(triggerRes.commentAction).toBe('created');
+    expect(mockBitbucketState.comments[0]!.content.raw).toContain('ANALYSIS FAILED');
+
+    const check = await advisoryMergeCheck({
+      workspace: { uuid: '{ws-1}' },
+      repository: { uuid: '{repo-1}', slug: 'payment-processing-service' },
+      pullrequest: { id: 101 },
+      trigger: { type: 'on-code-pushed' },
+    });
+    expect(check.success).toBe(true);
+    expect(check.analysisStatus).toBe('failed');
+    expect(check.message).toContain('ANALYSIS FAILED');
+  });
+
+  it('surfaces ANALYSIS UNAVAILABLE transparently when Bitbucket diff endpoint returns HTTP 403', async () => {
+    mockBitbucketState.diffStatus = 403;
+
+    const triggerRes = await prEventTrigger(baseEvent);
+    expect(triggerRes.processed).toBe(true);
+    expect(triggerRes.analysisStatus).toBe('unavailable');
+    expect(mockBitbucketState.comments[0]!.content.raw).toContain('ANALYSIS UNAVAILABLE');
+
+    const check = await advisoryMergeCheck({
+      workspace: { uuid: '{ws-1}' },
+      repository: { uuid: '{repo-1}', slug: 'payment-processing-service' },
+      pullrequest: { id: 101 },
+      trigger: { type: 'on-code-pushed' },
+    });
+    expect(check.success).toBe(true);
+    expect(check.analysisStatus).toBe('unavailable');
+    expect(check.message).toContain('ANALYSIS UNAVAILABLE');
   });
 });

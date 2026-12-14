@@ -1257,6 +1257,8 @@ export class GovernanceEngineStore {
     readonly query: string;
     readonly actorId: string;
     readonly issueSubject?: ChangeSubject | undefined;
+    readonly focusService?: string | undefined;
+    readonly priorContext?: string | undefined;
     readonly nowIso?: string | undefined;
   }): {
     readonly query: string;
@@ -1309,26 +1311,101 @@ export class GovernanceEngineStore {
   } {
     const nowIso = input.nowIso ?? new Date().toISOString();
     const rawQuery = input.query.trim();
+    const focusService = input.focusService?.trim();
+    const priorContext = input.priorContext?.trim();
     const lower = rawQuery.toLowerCase();
+    const combinedContext = [rawQuery, focusService, priorContext].filter(Boolean).join(' ');
+    const combinedLower = combinedContext.toLowerCase();
 
     const decisions = this.listDecisions();
-    const bm25Hits = searchDecisionsBM25(rawQuery, decisions, { limit: 6, minScore: 0.2 });
+    const rawBm25Hits = searchDecisionsBM25(
+      combinedContext,
+      decisions,
+      { limit: 6, minScore: 0.2 },
+    );
+    // Avoid false-positive hits from generic words like "service"/"services" when no graph node matched
+    const bm25Hits = rawBm25Hits.filter((h) => h.score >= 0.65);
 
-    // Match services / components mentioned in query
-    const matchedNodes = this.graph
-      .listNodes()
-      .filter((n) => n.type !== 'decision')
-      .filter((n) => {
-        const terms = [n.name, ...n.aliases].map((t) => t.toLowerCase());
-        return terms.some((t) => t.length >= 3 && lower.includes(t));
-      });
+    const matchNonDecisionNodes = (textLower: string) =>
+      this.graph
+        .listNodes()
+        .filter((n) => n.type !== 'decision')
+        .filter((n) => {
+          const terms = [n.name, ...n.aliases].map((t) => t.toLowerCase());
+          return terms.some((t) => t.length >= 3 && textLower.includes(t));
+        });
+
+    // Match services / components mentioned in query, falling back to focusService/priorContext when follow-up omits entity
+    const directMatchedNodes = matchNonDecisionNodes(lower);
+    const contextNodes =
+      directMatchedNodes.length > 0
+        ? directMatchedNodes
+        : combinedLower !== lower
+          ? matchNonDecisionNodes(combinedLower)
+          : [];
+    const matchedNodes = directMatchedNodes.length > 0 ? directMatchedNodes : contextNodes;
+
+    // Traverse inbound dependents (upstream callers affected by changes) & outbound dependencies
+    const inboundDependentSet = new Set<string>();
+    const outboundDependencySet = new Set<string>();
+    for (const root of matchedNodes) {
+      const seenIn = new Set<string>([root.id]);
+      let inFrontier: string[] = [root.id];
+      for (let hop = 0; hop < 3 && inFrontier.length > 0; hop += 1) {
+        const next: string[] = [];
+        for (const cur of inFrontier) {
+          for (const edge of this.graph.getInboundEdges(cur)) {
+            if (edge.type !== 'depends_on' && edge.type !== 'deployed_with') continue;
+            const src = this.graph.getNode(edge.from);
+            if (!src || src.type === 'decision' || seenIn.has(src.id)) continue;
+            seenIn.add(src.id);
+            inboundDependentSet.add(src.name);
+            next.push(src.id);
+          }
+        }
+        inFrontier = next;
+      }
+
+      const seenOut = new Set<string>([root.id]);
+      let outFrontier: string[] = [root.id];
+      for (let hop = 0; hop < 3 && outFrontier.length > 0; hop += 1) {
+        const next: string[] = [];
+        for (const cur of outFrontier) {
+          for (const edge of this.graph.getOutboundEdges(cur)) {
+            if (edge.type !== 'depends_on' && edge.type !== 'deployed_with') continue;
+            const dst = this.graph.getNode(edge.to);
+            if (!dst || dst.type === 'decision' || seenOut.has(dst.id)) continue;
+            seenOut.add(dst.id);
+            outboundDependencySet.add(dst.name);
+            next.push(dst.id);
+          }
+        }
+        outFrontier = next;
+      }
+    }
+
     const graphPaths = this.graph.findGoverningPaths(matchedNodes.map((n) => n.id));
-    const impactedServices = matchedNodes.map((n) => n.name);
+    const impactedServices = [
+      ...new Set([
+        ...matchedNodes.map((n) => n.name),
+        ...inboundDependentSet,
+        ...outboundDependencySet,
+      ]),
+    ];
 
-    // Check explicit DEC-xxx mentions
+    // Check explicit DEC-xxx mentions & stored issue keys (e.g. PAY-101)
     const explicitDecIds = [...rawQuery.matchAll(/\bDEC-\d{3,}\b/gi)].map((m) =>
       m[0].toUpperCase(),
     );
+    const mentionedIssueKeys = [...rawQuery.matchAll(/\b[A-Z][A-Z0-9]+-\d+\b/g)].map((m) =>
+      m[0].toUpperCase(),
+    );
+    const storedSubjectFromQuery = !input.issueSubject
+      ? mentionedIssueKeys
+          .map((key) => this.subjects.get(`ISSUE:${key}`) ?? this.subjects.get(key))
+          .find((s): s is ChangeSubject => s !== undefined)
+      : undefined;
+    const effectiveIssueSubject = input.issueSubject ?? storedSubjectFromQuery;
 
     const pendingDecisionItems = decisions
       .filter((d) => d.status === 'In Review' || d.status === 'Proposed')
@@ -1367,11 +1444,19 @@ export class GovernanceEngineStore {
       });
 
     const isPendingIntent =
-      /\b(awaiting|pending|my approval|need my review|approve)\b/i.test(lower);
+      /\b(awaiting|pending|my approval|need my review|approve|approval|approvals|require approval|in review|unapproved)\b/i.test(
+        lower,
+      );
     const isWhatIfIntent =
       /\b(simulate|what-?if|replace|replacing|remove decision|supersede)\b/i.test(lower);
+    const isDependencyImpactIntent =
+      /\b(affected|impact|depend|dependents|dependencies|downstream|upstream|modify)\b/i.test(
+        lower,
+      );
     const isChangeProposalIntent =
-      /\b(what happens|introduce|add|adopt|migrate|use|modify|change|flag)\b/i.test(lower);
+      /\b(what happens|introduce|add|adopt|migrate|use|change|flag|conflict|conflicts|violate|violation|proposed change)\b/i.test(
+        lower,
+      );
 
     let intent:
       | 'pending_approvals'
@@ -1383,10 +1468,10 @@ export class GovernanceEngineStore {
     let preflightEvaluation: GateAEvaluationResult | undefined;
     let whatIfSimulation: WhatIfSimulationResult | undefined;
 
-    if (input.issueSubject) {
+    if (effectiveIssueSubject) {
       intent = 'ticket_analysis';
       preflightEvaluation = evaluateGateA({
-        subject: input.issueSubject,
+        subject: effectiveIssueSubject,
         decisions,
         graph: this.graph,
         exceptions: this.exceptions,
@@ -1398,7 +1483,7 @@ export class GovernanceEngineStore {
     } else if (isWhatIfIntent) {
       intent = 'what_if';
       const targetId =
-        explicitDecIds[0] ?? bm25Hits[0]?.decision.id;
+        explicitDecIds[0] ?? bm25Hits.find((h) => h.score >= 1.0)?.decision.id;
       if (targetId && this.decisions.has(targetId)) {
         whatIfSimulation = simulateWhatIf({
           targetDecisionId: targetId,
@@ -1411,12 +1496,15 @@ export class GovernanceEngineStore {
           nowIso,
         });
       }
-    } else if (isChangeProposalIntent && (matchedNodes.length > 0 || bm25Hits.length > 0)) {
+    } else if (
+      isChangeProposalIntent &&
+      (matchedNodes.length > 0 || bm25Hits.length > 0)
+    ) {
       intent = 'change_impact';
       preflightEvaluation = this.previewChangeImpact(
         {
           title: rawQuery,
-          description: rawQuery,
+          description: priorContext ? `${rawQuery} (context: ${priorContext})` : rawQuery,
           componentNames: matchedNodes.map((n) => n.name),
         },
         nowIso,
@@ -1478,6 +1566,27 @@ export class GovernanceEngineStore {
       });
     }
 
+    if (
+      matchedNodes.length > 0 &&
+      (isDependencyImpactIntent || inboundDependentSet.size > 0 || outboundDependencySet.size > 0)
+    ) {
+      const inboundList = [...inboundDependentSet];
+      const outboundList = [...outboundDependencySet];
+      const depDecisionIds = [...new Set(graphPaths.map((gp) => gp.decisionId))];
+      answerBlocks.push({
+        heading: `Service Impact & Dependency Map (${matchedNodes.map((n) => n.name).join(', ')})`,
+        detail: [
+          inboundList.length > 0
+            ? `Inbound dependents affected downstream/upstream: ${inboundList.join(', ')}.`
+            : 'No recorded inbound dependents.',
+          outboundList.length > 0
+            ? `Outbound dependencies relied upon: ${outboundList.join(', ')}.`
+            : 'No recorded outbound dependencies.',
+        ].join(' '),
+        decisionIds: depDecisionIds,
+      });
+    }
+
     if (graphPaths.length > 0 && !preflightEvaluation) {
       const seenPaths = new Set<string>();
       for (const gp of graphPaths) {
@@ -1492,7 +1601,11 @@ export class GovernanceEngineStore {
       }
     }
 
-    if (answerBlocks.length === 0 && bm25Hits.length > 0) {
+    if (
+      answerBlocks.length === 0 &&
+      bm25Hits.length > 0 &&
+      (!isDependencyImpactIntent || matchedNodes.length > 0 || explicitDecIds.length > 0)
+    ) {
       for (const hit of bm25Hits.slice(0, 4)) {
         answerBlocks.push({
           heading: `${hit.decision.id}: ${hit.decision.title}`,

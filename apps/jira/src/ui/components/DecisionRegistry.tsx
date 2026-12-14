@@ -117,12 +117,8 @@ export function DecisionRegistry({
 
       {/* Search & Filters */}
       <div
-        style={{
-          ...SHARED_STYLES['card'],
-          display: 'grid',
-          gridTemplateColumns: '2fr 1fr 1fr 1fr',
-          gap: '10px',
-        }}
+        className="ad-filter-grid"
+        style={SHARED_STYLES['card']}
       >
         <input
           type="text"
@@ -168,6 +164,20 @@ export function DecisionRegistry({
             <option key={id} value={id}>{name}</option>
           ))}
         </select>
+        {(search.trim() || statusFilter !== 'ALL' || domainFilter !== 'ALL' || ownerFilter !== 'ALL') && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('ALL');
+              setDomainFilter('ALL');
+              setOwnerFilter('ALL');
+            }}
+            style={SHARED_STYLES['btnSecondary']}
+          >
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {/* Registry Table */}

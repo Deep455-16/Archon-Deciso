@@ -11,9 +11,13 @@ import {
 import {
   fetchCurrentJiraActor,
   fetchIssue,
+  listInvestigations,
+  mutateInvestigations,
   mutateStore,
   readStore,
   searchJiraUsers,
+  type InvestigationTurnRecord,
+  type PersistedInvestigation,
 } from './jira-store';
 
 const resolver = new Resolver();
@@ -355,20 +359,15 @@ resolver.define<{ issueKey: string }, unknown>('getIssueContext', async (req) =>
   return fetchIssue(req.payload.issueKey);
 });
 
-// Rovo Intelligence Center & Impact Preview resolvers
-resolver.define<
-  {
-    query: string;
-    issueKey?: string;
-  },
-  unknown
->('investigateQuery', async (req) => {
-  const actorId = getOptionalActorId(req);
-  const store = await readStore();
-  let issueSubject: ChangeSubject | undefined;
-  if (req.payload.issueKey?.trim()) {
-    const issue = await fetchIssue(req.payload.issueKey.trim());
-    issueSubject = {
+async function resolveIssueSubjectIfPresent(
+  store: GovernanceEngineStore,
+  rawIssueKey?: string,
+): Promise<ChangeSubject | undefined> {
+  const key = rawIssueKey?.trim().toUpperCase();
+  if (!key) return undefined;
+  try {
+    const issue = await fetchIssue(key);
+    return {
       id: issue.issueKey,
       kind: 'jira_issue',
       title: issue.summary,
@@ -380,11 +379,188 @@ resolver.define<
       isSample: false,
       createdAt: issue.created,
     };
+  } catch (err) {
+    const existing =
+      store.listSubjects().find((s) => s.id === key || s.id === `ISSUE:${key}`) ??
+      undefined;
+    if (existing) return existing;
+    throw err;
   }
+}
+
+// Rovo Intelligence Center & Persisted Investigations resolvers
+resolver.define('listInvestigations', async () => {
+  return listInvestigations();
+});
+
+resolver.define<
+  {
+    title?: string;
+    focusService?: string;
+    issueKey?: string;
+  },
+  PersistedInvestigation
+>('createInvestigation', async (req) => {
+  const actorId = getOptionalActorId(req);
+  const nowIso = new Date().toISOString();
+  const focusService = req.payload?.focusService?.trim() || undefined;
+  const issueKey = req.payload?.issueKey?.trim().toUpperCase() || undefined;
+  const cleanTitle =
+    req.payload?.title?.trim() ||
+    (focusService ? `Investigation: ${focusService}` : 'New Rovo Investigation');
+  const id = `INV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+  const created: PersistedInvestigation = {
+    id,
+    title: cleanTitle,
+    ...(focusService ? { focusService } : {}),
+    ...(issueKey ? { issueKey } : {}),
+    createdBy: actorId,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    turns: [],
+  };
+
+  return mutateInvestigations((items) => ({
+    next: [created, ...items],
+    result: created,
+  }));
+});
+
+resolver.define<{ investigationId: string }, { deleted: boolean; investigationId: string }>(
+  'deleteInvestigation',
+  async (req) => {
+    const targetId = req.payload?.investigationId?.trim();
+    if (!targetId) {
+      throw new Error('investigationId is required.');
+    }
+    return mutateInvestigations((items) => {
+      const next = items.filter((inv) => inv.id !== targetId);
+      return {
+        next,
+        result: {
+          deleted: next.length !== items.length,
+          investigationId: targetId,
+        },
+      };
+    });
+  },
+);
+
+resolver.define<
+  {
+    investigationId?: string;
+    query: string;
+    title?: string;
+    focusService?: string;
+    issueKey?: string;
+    priorContext?: string;
+  },
+  { investigation: PersistedInvestigation; turn: InvestigationTurnRecord }
+>('runInvestigationTurn', async (req) => {
+  const actorId = getOptionalActorId(req);
+  const query = req.payload?.query?.trim() ?? '';
+  if (!query) {
+    throw new Error('Query cannot be empty.');
+  }
+  const store = await readStore();
+  const nowIso = new Date().toISOString();
+
+  const existingList = await listInvestigations();
+  const existingInv = req.payload?.investigationId
+    ? existingList.find((inv) => inv.id === req.payload.investigationId)
+    : undefined;
+
+  const effectiveFocusService =
+    req.payload?.focusService?.trim() || existingInv?.focusService || undefined;
+  const effectiveIssueKey =
+    req.payload?.issueKey?.trim().toUpperCase() || existingInv?.issueKey || undefined;
+  const derivedPriorContext =
+    req.payload?.priorContext?.trim() ||
+    existingInv?.turns
+      .slice(-3)
+      .map((t) => `${t.query} (${t.result.impactedServices.join(', ')})`)
+      .join(' ') ||
+    undefined;
+
+  const issueSubject = await resolveIssueSubjectIfPresent(store, effectiveIssueKey);
+  const result = store.investigateQuery({
+    query,
+    actorId,
+    issueSubject,
+    focusService: effectiveFocusService,
+    priorContext: derivedPriorContext,
+    nowIso,
+  });
+
+  const turn: InvestigationTurnRecord = {
+    id: `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    query,
+    ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
+    ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
+    createdAt: nowIso,
+    result,
+  };
+
+  return mutateInvestigations((items) => {
+    const current = existingInv
+      ? items.find((inv) => inv.id === existingInv.id)
+      : undefined;
+    if (current) {
+      const updated: PersistedInvestigation = {
+        ...current,
+        ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
+        ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
+        title:
+          current.turns.length === 0 &&
+          (current.title === 'New Rovo Investigation' || current.title.startsWith('Investigation:'))
+            ? query.slice(0, 80)
+            : current.title,
+        updatedAt: nowIso,
+        turns: [...current.turns, turn],
+      };
+      const rest = items.filter((inv) => inv.id !== current.id);
+      return {
+        next: [updated, ...rest],
+        result: { investigation: updated, turn },
+      };
+    }
+
+    const newInv: PersistedInvestigation = {
+      id: `INV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      title: req.payload?.title?.trim() || query.slice(0, 80),
+      ...(effectiveFocusService ? { focusService: effectiveFocusService } : {}),
+      ...(effectiveIssueKey ? { issueKey: effectiveIssueKey } : {}),
+      createdBy: actorId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      turns: [turn],
+    };
+    return {
+      next: [newInv, ...items],
+      result: { investigation: newInv, turn },
+    };
+  });
+});
+
+resolver.define<
+  {
+    query: string;
+    issueKey?: string;
+    focusService?: string;
+    priorContext?: string;
+  },
+  unknown
+>('investigateQuery', async (req) => {
+  const actorId = getOptionalActorId(req);
+  const store = await readStore();
+  const issueSubject = await resolveIssueSubjectIfPresent(store, req.payload.issueKey);
   return store.investigateQuery({
     query: req.payload.query,
     actorId,
     issueSubject,
+    focusService: req.payload.focusService,
+    priorContext: req.payload.priorContext,
     nowIso: new Date().toISOString(),
   });
 });

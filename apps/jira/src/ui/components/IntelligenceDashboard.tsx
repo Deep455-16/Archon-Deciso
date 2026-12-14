@@ -19,7 +19,7 @@ interface IntelligenceDashboardProps {
   readonly ledger: readonly UiAuditEntry[];
   readonly domainCounts: Readonly<Record<string, number>>;
   readonly onOpenDecision: (decisionId: string) => void;
-  readonly onNavigate: (tab: 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr') => void;
+  readonly onNavigate: (tab: 'home' | 'rovo' | 'overview' | 'graph' | 'whatif' | 'registry' | 'governance' | 'pr') => void;
 }
 
 export function IntelligenceDashboard({
