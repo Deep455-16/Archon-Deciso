@@ -1,8 +1,16 @@
 # Architecture
 
-Archon-Deciso keeps decision logic in a pure TypeScript engine, with thin Atlassian apps around it.
+Archon-Deciso keeps all decision logic in a pure TypeScript engine, with thin Atlassian Forge apps around it. This document describes what is implemented.
 
-## Components
+## 1. Principles
+
+1. **Deterministic first.** Verdicts come from rules, graph traversal and text ranking. No language model decides them.
+2. **Typed constraints.** A decision carries `forbid` or `require` rules that software can evaluate.
+3. **Humans decide.** The engine classifies and routes; named people approve.
+4. **Explain everything.** A finding cites a decision, quotes its evidence and shows a graph path where one exists.
+5. **Stay on Atlassian.** Forge functions, Forge storage and Rovo; no external database.
+
+## 2. System context
 
 ```mermaid
 flowchart TB
@@ -14,12 +22,15 @@ flowchart TB
     subgraph Forge["Forge app: apps/jira"]
         RES["Resolvers"]
         ACT["Rovo actions"]
-        TRG["Issue triggers"]
+        TRG["Issue trigger"]
         ST["jira-store"]
     end
-    ENG["packages/engine<br/>rules, graph, BM25, governance, audit"]
-    KVS[("Forge key-value storage")]
-    BB["apps/bitbucket<br/>not yet deployed"]
+    ENG["packages/engine"]
+    KVS[("Forge storage")]
+    subgraph BB["Forge app: apps/bitbucket"]
+        PR["PR trigger and<br/>advisory merge check"]
+    end
+    REPO[".archon-deciso/governance.json"]
 
     IP --> RES
     GP --> RES
@@ -28,11 +39,33 @@ flowchart TB
     ACT --> ST
     TRG --> ST
     ST --> ENG
-    ST --> KVS
-    BB --> ENG
+    ST <--> KVS
+    PR --> ENG
+    PR --> REPO
+    GP -. "export, then commit" .-> REPO
 ```
 
-## Ticket check (Gate A)
+## 3. Engine modules
+
+| Folder in `packages/engine/src` | Role |
+|---|---|
+| `model` | Shared types |
+| `extract` | Changed files, dependency changes, intent and `@adr` markers |
+| `graph` | Relationship graph and target resolution |
+| `rules` | Scope matching and constraint evaluation |
+| `retrieval` | BM25 ranking and graveyard notices |
+| `classify` | Gate A verdict pipeline |
+| `adrkit` | Gate B, using `@adrkit/core` and `@adrkit/evaluator` |
+| `governance` | Lifecycle, quorum, objections and exceptions |
+| `temporal` | As-of queries and drift detection |
+| `whatif` | Hypothetical re-evaluation |
+| `audit` | Hash-chained ledger |
+| `store` | In-memory governance store and snapshot export |
+| `pr` | Pull request evaluation and snapshot bundle |
+| `tools` | Reusable agent tools |
+| `sample` | `[SAMPLE]` dataset |
+
+## 4. Gate A: change check
 
 ```mermaid
 sequenceDiagram
@@ -40,39 +73,107 @@ sequenceDiagram
     participant P as Issue panel
     participant R as Resolver
     participant J as Jira API
-    participant E as Engine
     participant S as Storage
+    participant E as Engine
     U->>P: Open ticket
-    P->>R: Evaluate
+    P->>R: evaluateIssueGateA
     R->>J: Read ticket as user
     R->>S: Load snapshot
-    R->>E: Check against decisions
+    R->>E: Evaluate change
     E-->>R: Verdict and findings
     R->>S: Save new revision
     R-->>P: Show result
 ```
 
-## Engine modules
+1. **Extract** changed files, dependency changes and markers such as `@adr DEC-002`.
+2. **Resolve targets** from Jira components, file paths, packages and names in the text.
+3. **Traverse** the graph, up to 3 hops, to find governing decisions.
+4. **Evaluate** each approved decision's constraints against the detected intent.
+5. **Retrieve** with BM25 as a safety net. These findings are never higher than `POTENTIAL_CONFLICT`.
+6. **Apply** active exceptions and human overrides to get the effective verdict.
 
-| Folder | Role |
+### Classification
+
+| Intent | `forbid` | `require` |
+|---|---|---|
+| introduce | `CONFIRMED_VIOLATION` | `ALIGNED` |
+| remove | `ALIGNED` | `CONFIRMED_VIOLATION` |
+| modify | `POTENTIAL_CONFLICT` | `ALIGNED` |
+| mention | `POTENTIAL_CONFLICT` | `ALIGNED` |
+
+A violation on an indirect target (reached only through the graph) is downgraded to `POTENTIAL_CONFLICT`. With no findings, the result is `NOT_GOVERNED`.
+
+## 5. Gate B: decision check
+
+A proposed decision is projected into an ADR record in memory and evaluated with `@adrkit/evaluator`, together with the engine's own contradiction test (opposite polarity on a shared technology, path or term). The result lists contradicted decisions, escalation reasons and a suggested human reviewer. It never approves.
+
+## 6. Graph model
+
+- **Nodes:** `decision`, `service`, `component`, `repo`, `package`, `jira_issue`, `pull_request`
+- **Edges:** `depends_on`, `owns`, `deployed_with`, `governed_by`
+- **Propagation** on `governed_by`: `self`, `dependents`, `dependencies` or `both` (default)
+- **Traversal:** cycle-safe breadth-first search that keeps the shortest path
+
+## 7. Governance
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Draft
+    Draft --> Proposed
+    Proposed --> InReview
+    InReview --> Approved
+    Proposed --> Reversed
+    InReview --> Reversed
+    Approved --> Superseded
+    Approved --> Reversed
+    state "In Review" as InReview
+```
+
+- Any state except `Archived` can move to `Archived`.
+- Unresolved objections and unmet quorum block ratification.
+- Exceptions move from `pending` to `active` or `rejected`, and later to `expired` or `revoked`.
+- Gate A ignores an exception once its expiry time passes. The engine has an expiry sweep, but no scheduled Forge module calls it yet.
+
+## 8. Persistence
+
+- The whole store is saved as one JSON snapshot, split into 60,000-character chunks.
+- Each write claims the next revision number (`FAIL_IF_EXISTS`), writes the chunks, then moves the head pointer. A conflicting writer retries.
+- `org:` holds real data and `demo:` holds the sandbox.
+- Saved investigations are stored separately, capped at 30 with 12 turns each.
+
+**Trade-off:** one snapshot is simple and consistent, but every request loads it all. Larger sites would need per-record entities and indexes.
+
+## 9. Forge surface
+
+| Module | Purpose |
 |---|---|
-| `graph` | Relationships between services, dependencies and decisions |
-| `extract`, `classify`, `rules` | Find what a change does and judge it |
-| `retrieval` | BM25 search over decisions |
-| `governance` | Lifecycle, approvals and exceptions |
-| `temporal`, `whatif` | History, drift and simulation |
-| `audit` | Hash-chained ledger |
-| `adrkit` | Proposed decision checks (Gate B) |
+| `jira:issuePanel` | Verdict on the ticket |
+| `jira:globalPage` | Decisions, approvals, impact, follow-ups and queries |
+| `rovo:agent` with 10 `action`s | Read-only questions and previews |
+| `trigger` (issue created or updated) | Runs a drift lookup; it does not save a result |
+| `trigger` (Bitbucket PR created or updated) | Posts or updates an advisory comment |
+| `bitbucket:mergeCheck` | Reports the verdict and always passes |
 
-## Storage
+## 10. Bitbucket integration
 
-State is saved as a chunked, versioned snapshot. A write first claims the next revision number; if another write already claimed it, the claim fails instead of overwriting.
+Forge storage is not shared between the Jira and Bitbucket apps. The Jira app therefore exports a checksummed governance snapshot, which you commit as `.archon-deciso/governance.json`. The Bitbucket app reads it from the destination of the pull request, or else from its own storage. With neither, it reports that analysis is unavailable and never uses sample data.
 
-This is simple, but every operation loads the whole snapshot, so it will not scale indefinitely.
+The snapshot is not synchronised automatically, so export it again after decisions change.
 
-## Design principles
+## 11. Testing
 
-1. Rules decide verdicts; AI explains them.
-2. Every verdict cites a decision.
-3. The Rovo agent cannot approve anything.
-4. Governance actions are recorded in the audit ledger.
+| Workspace | Tests |
+|---|---|
+| `packages/engine` | 166 |
+| `apps/jira` | 107 |
+| `apps/bitbucket` | 6 |
+
+Run `npm test`. Automated tests do not replace checks on a live Atlassian site.
+
+## 12. Next steps
+
+- Take the requester identity from the Forge context in every exception path.
+- Filter stored results by the viewer's Jira permissions.
+- Schedule the exception expiry sweep.
+- Store records individually instead of as one snapshot.
