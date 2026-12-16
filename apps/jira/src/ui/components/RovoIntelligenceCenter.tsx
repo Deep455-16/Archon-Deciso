@@ -197,6 +197,11 @@ export function RovoIntelligenceCenter({
   const [investigations, setInvestigations] = useState<PersistedInvestigation[]>([]);
   const [activeInvestigationId, setActiveInvestigationId] = useState<string | null>(null);
   const [isNewDraftMode, setIsNewDraftMode] = useState(true);
+  // Bumped on every user-driven view change (New, open thread, delete, mode switch).
+  // A request that finishes later may only move the view if this is unchanged;
+  // otherwise a slow turn would pull the user back after they clicked New.
+  const viewSeqRef = useRef(0);
+  const draftTitleRef = useRef<HTMLInputElement>(null);
 
   // Composer / New Investigation Draft controls
   const [draftTitle, setDraftTitle] = useState('');
@@ -249,6 +254,7 @@ export function RovoIntelligenceCenter({
     const isSwitch = prevModeRef.current !== null;
     prevModeRef.current = mode;
     if (isSwitch) {
+      viewSeqRef.current += 1;
       setInvestigations([]);
       setActiveInvestigationId(null);
       setIsNewDraftMode(true);
@@ -276,6 +282,7 @@ export function RovoIntelligenceCenter({
       : null;
 
   const handleStartNew = () => {
+    viewSeqRef.current += 1;
     setIsNewDraftMode(true);
     setActiveInvestigationId(null);
     setDraftTitle('');
@@ -285,11 +292,14 @@ export function RovoIntelligenceCenter({
     setConfirmDeleteId(null);
     setErrorMsg(null);
     setRovoNotice(null);
+    // Visible feedback even when the view was already a blank draft.
+    window.setTimeout(() => draftTitleRef.current?.focus(), 0);
   };
 
   const handleCreateEmptyThread = async () => {
     setErrorMsg(null);
     setRunning(true);
+    const seq = viewSeqRef.current;
     try {
       const created = (await invoke('createInvestigation', {
         title: draftTitle.trim() || undefined,
@@ -298,8 +308,10 @@ export function RovoIntelligenceCenter({
       })) as PersistedInvestigation;
       if (created && created.id) {
         setInvestigations((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
-        setActiveInvestigationId(created.id);
-        setIsNewDraftMode(false);
+        if (viewSeqRef.current === seq) {
+          setActiveInvestigationId(created.id);
+          setIsNewDraftMode(false);
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to create investigation.');
@@ -331,6 +343,7 @@ export function RovoIntelligenceCenter({
     setErrorMsg(null);
     setRovoNotice(null);
     setRunning(true);
+    const seq = viewSeqRef.current;
 
     try {
       const targetInvestigationId = !isNewDraftMode && activeInvestigation ? activeInvestigation.id : undefined;
@@ -357,9 +370,11 @@ export function RovoIntelligenceCenter({
           updatedInv,
           ...prev.filter((item) => item.id !== updatedInv.id),
         ]);
-        setActiveInvestigationId(updatedInv.id);
-        setIsNewDraftMode(false);
-        setQuery('');
+        if (viewSeqRef.current === seq) {
+          setActiveInvestigationId(updatedInv.id);
+          setIsNewDraftMode(false);
+          setQuery('');
+        }
       } else {
         // Fallback for unit mocks implementing only `investigateQuery`
         const fallback = (await invoke('investigateQuery', {
@@ -392,9 +407,11 @@ export function RovoIntelligenceCenter({
             : [syntheticTurn],
         };
         setInvestigations((prev) => [newInv, ...prev.filter((i) => i.id !== newInv.id)]);
-        setActiveInvestigationId(newInv.id);
-        setIsNewDraftMode(false);
-        setQuery('');
+        if (viewSeqRef.current === seq) {
+          setActiveInvestigationId(newInv.id);
+          setIsNewDraftMode(false);
+          setQuery('');
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Investigation failed.');
@@ -492,6 +509,7 @@ export function RovoIntelligenceCenter({
                   <button
                     type="button"
                     onClick={() => {
+                      viewSeqRef.current += 1;
                       setIsNewDraftMode(false);
                       setActiveInvestigationId(inv.id);
                       setConfirmDeleteId(null);
@@ -692,8 +710,9 @@ export function RovoIntelligenceCenter({
                     Create Empty Thread
                   </button>
                 </div>
-                <div className="ad-responsive-equal-2col" style={{ gap: '8px' }}>
+                <div className="ad-responsive-equal-2col" style={{ gap: '8px', alignItems: 'start' }}>
                   <input
+                    ref={draftTitleRef}
                     type="text"
                     value={draftTitle}
                     onChange={(e) => setDraftTitle(e.target.value)}

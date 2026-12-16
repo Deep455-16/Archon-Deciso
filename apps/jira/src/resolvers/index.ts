@@ -997,33 +997,14 @@ resolver.define<
     mode?: WorkspaceDataMode;
   },
   unknown
->('grantException', async (req) => {
-  const mode = resolveMode(req.payload);
-  const actorId = requireActorId(req);
-  return mutateStore(
-    (store) => {
-      const decision = store.getDecision(req.payload.decisionId);
-      if (!decision) {
-        throw new Error(`Decision "${req.payload.decisionId}" not found.`);
-      }
-      if (!store.listPrincipals().some((p) => p.id === actorId)) {
-        store.registerHumanPrincipal(actorId);
-      }
-      const result = store.grantException({
-        decisionId: req.payload.decisionId,
-        subjectId: req.payload.subjectId.trim(),
-        reason: req.payload.reason,
-        requestedBy: req.payload.requestedBy.trim(),
-        approvedBy: actorId,
-        createdAtIso: new Date().toISOString(),
-        expiresAtIso: new Date(
-          Date.now() + Number(req.payload.maxDays) * 86_400_000,
-        ).toISOString(),
-      });
-      return result.exception;
-    },
-    6,
-    mode,
+>('grantException', async () => {
+  // Disabled on purpose: this one-step path took the requester from client input, so an
+  // approver could name someone else as requester and approve their own exception
+  // (defeating separation of duties). Use requestException (requester taken from the
+  // Forge context) followed by approveException (a different, authorised approver).
+  throw new Error(
+    'grantException is disabled because the requester cannot be verified. ' +
+      'Use requestException, then have a different authorised approver call approveException.',
   );
 });
 

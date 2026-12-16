@@ -343,7 +343,7 @@ export function DecisionsTab({
           <span>Loading decisions...</span>
         </div>
       ) : decisions.length === 0 ? (
-        <EmptyState
+        <div className="ad-empty-wrap"><EmptyState
           header="No decisions recorded yet"
           description="Create your first architectural decision for this Jira site, or explore how Archon-Deciso works using isolated sample data."
           primaryAction={
@@ -358,7 +358,7 @@ export function DecisionsTab({
               </Button>
             ) : undefined
           }
-        />
+        /></div>
       ) : (
         <>
           {/* Search and status filter */}
@@ -395,7 +395,7 @@ export function DecisionsTab({
           </div>
 
           {filteredDecisions.length === 0 ? (
-            <EmptyState
+            <div className="ad-empty-wrap"><EmptyState
               header="No matching decisions"
               description="Clear your search or status filter to see all recorded decisions."
               primaryAction={
@@ -403,7 +403,7 @@ export function DecisionsTab({
                   Clear filters
                 </Button>
               }
-            />
+            /></div>
           ) : (
             <div
               style={{

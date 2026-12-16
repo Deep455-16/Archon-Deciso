@@ -292,6 +292,7 @@ export function App() {
         </SectionMessage>
       )}
 
+<div className="ad-page-header">
       <PageHeader actions={headerActions} disableTitleStyles={false}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <ArchonLogo variant="symbol" size={30} />
@@ -299,6 +300,7 @@ export function App() {
           {mode === 'demo' && <Lozenge appearance="moved">SAMPLE</Lozenge>}
         </span>
       </PageHeader>
+</div>
 
       <Tabs
         id="archon-main-tabs"

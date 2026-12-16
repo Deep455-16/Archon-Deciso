@@ -595,4 +595,69 @@ describe('Real Phase 1 UI Components', () => {
     expect(confirmSpy).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
+  it('keeps the New draft view when a slow investigation finishes after + New was clicked (regression)', async () => {
+    let finishTurn: (v: unknown) => void = () => {};
+    const slowThread = {
+      id: 'INV-slow-1',
+      title: 'Slow thread',
+      createdBy: 'acc-owner',
+      createdAt: '2026-12-14T10:00:00Z',
+      updatedAt: '2026-12-14T10:00:00Z',
+      turns: [
+        {
+          id: 't-slow',
+          query: 'slow question',
+          createdAt: '2026-12-14T10:00:00Z',
+          result: {
+            query: 'slow question',
+            intent: 'service_governance',
+            abstained: true,
+            headline: 'SLOW-TURN-HEADLINE',
+            answerBlocks: [],
+            matchedDecisions: [],
+            graphPaths: [],
+            impactedServices: [],
+            pendingApprovals: { decisions: [], exceptions: [] },
+            rovoPrompt: '',
+          },
+        },
+      ],
+    };
+    mockInvoke.mockImplementation(async (fn: string) => {
+      if (fn === 'getCurrentActor') return { authenticated: true, accountId: 'acc-owner', displayName: 'Alice' };
+      if (fn === 'getDashboardOverview') return sampleOverview;
+      if (fn === 'getDecisionsHistory') return [];
+      if (fn === 'listInvestigations') return [];
+      if (fn === 'runInvestigationTurn') {
+        return new Promise((resolve) => {
+          finishTurn = resolve;
+        });
+      }
+      return {};
+    });
+
+    render(
+      <ThemeProvider>
+        <ForgeProvider>
+          <App />
+        </ForgeProvider>
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Ask' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('tab', { name: 'Ask' }));
+    await waitFor(() => expect(screen.getByText('Suggested Engineering Investigations')).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText('Ask Archon-Deciso Rovo Intelligence'), {
+      target: { value: 'slow question' },
+    });
+    fireEvent.click(screen.getByText('Investigate'));
+    // User changes their mind and clicks "+ New" while the turn is still running.
+    fireEvent.click(screen.getByTestId('new-investigation-btn'));
+    finishTurn({ investigation: slowThread, turn: slowThread.turns[0] });
+
+    // The finished thread appears in the sidebar but must NOT pull the view back.
+    await waitFor(() => expect(screen.getByText('Investigations (1)')).toBeInTheDocument());
+    expect(screen.getByText('Suggested Engineering Investigations')).toBeInTheDocument();
+    expect(screen.queryByText('SLOW-TURN-HEADLINE')).not.toBeInTheDocument();
+  });
 });

@@ -317,3 +317,21 @@ button:disabled {
   .ad-nav-rail.collapsed { width: 100%; }
   .ad-nav-rail.ad-mobile-drawer:not(.open) .ad-nav-list { display: none; }
 }
+
+/* Narrow screens: keep the page header and empty states inside the viewport */
+@media (max-width: 640px) {
+  .ad-page-header > div > div {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ad-page-header > div > div > div:first-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .ad-empty-wrap div {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+}

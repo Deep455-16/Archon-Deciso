@@ -415,4 +415,21 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
     expect(snapshot.checksumSha256.length).toBe(64);
     expect(snapshot.decisions.some((d) => d.id === 'DEC-002')).toBe(true);
   });
+  it('Test 8: one-step grantException is disabled, so a spoofed requestedBy cannot bypass separation of duties', async () => {
+    await expect(
+      callResolver(
+        'grantException',
+        {
+          decisionId: 'DEC-001',
+          subjectId: 'ENGS-900',
+          reason: 'Trying to approve my own exception under another name',
+          requestedBy: 'acc-someone-else',
+          maxDays: 7,
+        },
+        'acc-reviewer-1',
+      ),
+    ).rejects.toThrow(/grantException is disabled/);
+    const stored = [...kvsState.map.keys()].filter((k) => k.startsWith('org:'));
+    expect(JSON.stringify(stored.map((k) => kvsState.map.get(k)))).not.toContain('acc-someone-else');
+  });
 });
