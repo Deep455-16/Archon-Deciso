@@ -8,7 +8,7 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && npm run build:ui",
-    "build:ui": "cross-env UI=issue-panel vite build && cross-env UI=global-page vite build"
+    "build:ui": "vite build --mode issue-panel && vite build --mode global-page",
     "dev": "vite build --config vite.config.ts --watch",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint src --ext .ts,.tsx",
@@ -49,7 +49,7 @@
     "react-dom": "^18.2.0"
   },
   "devDependencies": {
-    "@forge/cli": "^11.0.0",
+    "@forge/cli": "^16.1.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.0.0",
     "@types/react": "^18.2.0",
