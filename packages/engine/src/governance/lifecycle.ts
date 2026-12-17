@@ -179,6 +179,17 @@ export function raiseObjection(input: {
   if (!actor) {
     throw new Error(`Unknown or inactive principal "${input.actorId}" cannot raise an objection.`);
   }
+  // An unresolved objection blocks ratification, so raising one is limited to people with a stake
+  // in the decision: its reviewers (approvers, deciders, their teams, site admins) and the people
+  // listed as consulted. Any other site user cannot stall a decision.
+  if (
+    !isAuthorizedDecisionReviewer(input.actorId, input.decision, input.principals) &&
+    !input.decision.consulted.includes(input.actorId)
+  ) {
+    throw new Error(
+      `Actor "${input.actorId}" is not authorized to object to ${input.decision.id}. Only its approvers, deciders, consulted people and site admins can.`,
+    );
+  }
   const trimmed = input.summary.trim();
   if (trimmed.length < 5) {
     throw new Error('Objection summary must contain at least 5 characters.');

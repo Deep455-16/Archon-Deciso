@@ -202,6 +202,7 @@ export function DecisionsTab({
                   {d.title}
                 </button>
                 {isSampleRow && <Lozenge appearance="moved">SAMPLE</Lozenge>}
+                {d.isRestricted && <Lozenge appearance="removed">RESTRICTED</Lozenge>}
               </div>
               {preview && (
                 <div style={{ fontSize: '12px', color: token('color.text.subtlest') }}>

@@ -43,19 +43,28 @@ The Jira manifest also allows `unsafe-inline` styles and `unsafe-eval` scripts.
 | Concurrent writes | A revision claim stops two writers committing the same revision |
 | Audit ledger | SHA-256 hash chain |
 | Governance snapshot | SHA-256 checksum, checked before the Bitbucket app uses it |
+| Decision visibility | A decision can name an audience. Anyone outside it (and outside owner, proposer, approvers, their teams and site admins) gets none of it from any read: lists, detail, graph, history, audit entries, search, Rovo, exports. The filter runs in the backend before data reaches a resolver, and an unauthenticated caller sees only unrestricted decisions |
+| Redacted change checks | Checks still run against every decision, so a restricted rule is enforced for everyone. A viewer who cannot see it receives only "a restricted decision applies" with the verdict |
+| Objections | Only approvers, deciders, consulted people and site admins can raise one, so another site user cannot stall a decision |
+| Saved investigations | Private to their creator: others cannot list, continue or delete them |
+| One-step grant | `grantException` is disabled because it trusted a client-supplied requester. Use the two-step flow |
+| Exception expiry | An hourly scheduled job expires elapsed exceptions, writes an audit entry and re-evaluates the affected ticket |
 
 ## Known limitations
 
 ### Authorisation
 
-- **The one-step `grantException` resolver trusts the requester name sent by the client.** An authorised approver could name someone else as requester and so grant their own exception. The two-step flow does not have this problem.
 - The proposer chooses the approvers. There is no administrator-managed approver list, so a proposer can choose any other user.
-- Several resolvers do not require a particular role, including ticket evaluation, Jira context sync, what-if and saved investigations. Any user of the app can read stored results and delete saved investigations.
+- Some resolvers still do not require a particular role, including ticket evaluation (it is open to anyone on the site and writes a result), Jira context sync and what-if. Their output is redacted for restricted decisions, but they are not role-gated.
+- Restricted visibility is opt-in per decision. A decision created without an audience is readable by everyone who can open the app on the Jira site.
 
 ### Privacy
 
-- Stored results are not filtered by each viewer's Jira permissions, so they may reveal ticket content to users who cannot open that ticket.
-- The governance snapshot contains decisions, the service graph, account IDs and display names. Treat it as internal before committing it to a repository.
+- Visibility is per decision and by account ID. It does not follow Jira project or issue permissions, so stored ticket results can still reveal ticket content to a user who cannot open that ticket.
+- A restricted decision is hidden from reads, but the **fact that a restricted decision applies** is shown to anyone who runs a change check that it governs. Decision IDs inside text of *other* decisions (for example a `supersedes` link) are not rewritten.
+- The audit ledger shown to a restricted viewer is a filtered copy, so its hash chain does not verify on that copy. Verification runs against the complete ledger.
+- The governance snapshot export contains only what the exporting user can see, so a restricted decision is not written into a repository and the Bitbucket check will not enforce it. The snapshot still holds account IDs and display names; treat it as internal.
+- Data is stored per Jira installation. Another company's installation cannot read it; everyone with access to the Jira site can, subject to the above.
 
 ### Integrity
 
@@ -65,4 +74,5 @@ The Jira manifest also allows `unsafe-inline` styles and `unsafe-eval` scripts.
 ### Assurance
 
 - `unsafe-eval` and `write:jira-work` should be removed if they are not needed.
-- No independent security review or penetration test has been done.
+- Visibility filtering is covered by automated tests (including a check that the tests fail when the filter is disabled), but there has been no independent security review or penetration test.
+- Rovo actions read the invoking user from the action context. That behaviour has not been verified on a live site; if the user is missing, the action falls back to unrestricted decisions only.

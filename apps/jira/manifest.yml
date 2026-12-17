@@ -235,12 +235,18 @@ modules:
       handler: index.askTicket
     - key: driftCheckTrigger
       handler: index.decisionDriftCheckTrigger
+    - key: exceptionExpirySweep
+      handler: index.exceptionExpirySweep
   trigger:
     - key: decision-drift-check
       function: driftCheckTrigger
       events:
         - avi:jira:created:issue
         - avi:jira:updated:issue
+  scheduledTrigger:
+    - key: exception-expiry-sweep
+      function: exceptionExpirySweep
+      interval: hour
 
 resources:
   - key: issue-panel

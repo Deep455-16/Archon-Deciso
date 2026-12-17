@@ -7,6 +7,7 @@ import {
   type DecisionRecord,
   type GateAEvaluationResult,
   type PrincipalRecord,
+  hiddenDecisionIds,
 } from '@decision-intelligence/engine';
 import {
   fetchConnectedJiraProjects,
@@ -18,6 +19,7 @@ import {
   mutateInvestigations,
   mutateStore,
   readStore,
+  readViewerStore,
   resetDemoStore,
   searchConnectedJiraIssues,
   searchJiraUsers,
@@ -25,6 +27,7 @@ import {
   type PersistedInvestigation,
   type WorkspaceDataMode,
 } from './jira-store';
+import { assertDecisionVisible, redactForViewer, stripHiddenDeep } from './redaction';
 
 function resolveMode(payload: unknown): WorkspaceDataMode {
   if (
@@ -56,6 +59,18 @@ function requireActorId(req: Request<unknown>): string {
     );
   }
   return accountId;
+}
+
+/** Authenticated viewer for read scoping; null (fail closed) when the caller cannot be verified. */
+function viewerOf(req: Request<unknown>): string | null {
+  return extractContextAccountId(req);
+}
+
+async function readScoped(
+  req: Request<unknown>,
+  mode: WorkspaceDataMode,
+): Promise<GovernanceEngineStore> {
+  return (await readViewerStore(mode, viewerOf(req))).store;
 }
 
 function getOptionalActorId(req: Request<unknown>): string {
@@ -93,6 +108,8 @@ function serializeDecisionForUi(
     proposedBy: d.proposedBy ?? d.owner,
     proposedByDisplayName: displayNames.get(d.proposedBy ?? d.owner) ?? d.proposedBy ?? d.owner,
     approvers: d.approvers,
+    visibleTo: d.visibleTo ?? [],
+    isRestricted: (d.visibleTo ?? []).length > 0,
     approverProfiles: d.approvers.map((id) => ({
       accountId: id,
       displayName: displayNames.get(id) ?? id,
@@ -222,6 +239,7 @@ function serializeGateAEvaluationForUi(
   };
 }
 
+
 // Identity & User Picker resolvers
 resolver.define('getCurrentActor', async (req: Request<unknown>) => {
   const accountId = extractContextAccountId(req);
@@ -246,7 +264,10 @@ resolver.define<{ query: string }, unknown>('searchJiraUsers', async (req) => {
 // Unified Global Page Loader (strictly respects mode='connected' vs mode='demo')
 resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDashboardOverview', async (req) => {
   const mode = resolveMode(req.payload);
-  const store = await readStore(mode);
+  const { store, ledgerVerification: fullLedgerVerification } = await readViewerStore(
+    mode,
+    viewerOf(req),
+  );
   const displayNames = principalDisplayMap(store.listPrincipals());
   const nowIso = new Date().toISOString();
   const decisions = store.listDecisions().map((d) => serializeDecisionForUi(d, displayNames));
@@ -254,7 +275,7 @@ resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDashboardOverview', a
   const driftRecords = store.detectDrift(nowIso);
   const exceptions = store.listExceptions();
   const ledger = store.listLedger();
-  const ledgerVerification = store.verifyLedger();
+  const ledgerVerification = fullLedgerVerification;
 
   const domainCounts: Record<string, number> = {};
   for (const d of decisions) {
@@ -282,9 +303,12 @@ resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDashboardOverview', a
 });
 
 // Decisions History — ALWAYS reads Connected Organisation records only (never sample-dataset.ts)
-resolver.define('getDecisionsHistory', async () => {
-  const store = await readStore('connected');
-  const investigations = await listInvestigations('connected');
+resolver.define('getDecisionsHistory', async (req) => {
+  const store = await readScoped(req, 'connected');
+  const historyViewer = viewerOf(req);
+  const investigations = (await listInvestigations('connected')).filter(
+    (inv) => historyViewer !== null && inv.createdBy === historyViewer,
+  );
   const displayNames = principalDisplayMap(store.listPrincipals());
   const allSubjects = store.listSubjects();
   const allExceptions = store.listExceptions();
@@ -395,7 +419,7 @@ resolver.define('getDecisionsHistory', async () => {
 // Live Jira Integration Status & Workspace Sync (Connected Organisation Mode ONLY)
 resolver.define('getJiraIntegrationStatus', async (req) => {
   const actorId = getOptionalActorId(req);
-  const store = await readStore('connected');
+  const store = await readScoped(req, 'connected');
   const actorProfile =
     actorId && actorId !== 'anonymous'
       ? await fetchCurrentJiraActor(actorId)
@@ -547,7 +571,7 @@ resolver.define('resetDemoSandbox', async () => {
 // Global page individual resolvers (mode-isolated)
 resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDecisions', async (req) => {
   const mode = resolveMode(req.payload);
-  const store = await readStore(mode);
+  const store = await readScoped(req, mode);
   const displayNames = principalDisplayMap(store.listPrincipals());
   return store.listDecisions().map((d) => serializeDecisionForUi(d, displayNames));
 });
@@ -556,7 +580,7 @@ resolver.define<{ decisionId: string; mode?: WorkspaceDataMode }, unknown>(
   'getDecisionDetail',
   async (req) => {
     const mode = resolveMode(req.payload);
-    const store = await readStore(mode);
+    const store = await readScoped(req, mode);
     const decision = store.getDecision(req.payload.decisionId);
     if (!decision) {
       throw new Error(`Decision "${req.payload.decisionId}" not found.`);
@@ -590,12 +614,12 @@ resolver.define<{ decisionId: string; mode?: WorkspaceDataMode }, unknown>(
 );
 
 resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getGraph', async (req) => {
-  const store = await readStore(resolveMode(req.payload));
+  const store = await readScoped(req, resolveMode(req.payload));
   return serializeGraphForUi(store);
 });
 
 resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDriftRecords', async (req) => {
-  const store = await readStore(resolveMode(req.payload));
+  const store = await readScoped(req, resolveMode(req.payload));
   const nowIso = new Date().toISOString();
   return store.detectDrift(nowIso).map((d) => ({
     subjectId: d.subjectId,
@@ -608,7 +632,7 @@ resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getDriftRecords', async 
 });
 
 resolver.define<{ mode?: WorkspaceDataMode }, unknown>('getExceptions', async (req) => {
-  const store = await readStore(resolveMode(req.payload));
+  const store = await readScoped(req, resolveMode(req.payload));
   return store.listExceptions();
 });
 
@@ -643,7 +667,7 @@ resolver.define<{ issueKey: string; mode?: WorkspaceDataMode }, unknown>(
     return mutateStore(
       (store) => {
         const result = store.evaluateChangeGateA(subject, actorId, new Date().toISOString());
-        return serializeGateAEvaluationForUi(store, result);
+        return redactForViewer(store, serializeGateAEvaluationForUi(store, result), actorId);
       },
       6,
       mode,
@@ -689,8 +713,12 @@ async function resolveIssueSubjectIfPresent(
 }
 
 // Rovo Intelligence Center & Persisted Investigations resolvers (strictly mode-isolated)
+// Investigations are PRIVATE to the user who created them: their saved answers were produced
+// from that user's own visibility scope, so sharing them site-wide could leak restricted decisions.
 resolver.define<{ mode?: WorkspaceDataMode }, unknown>('listInvestigations', async (req) => {
-  return listInvestigations(resolveMode(req.payload));
+  const actorId = requireActorId(req);
+  const all = await listInvestigations(resolveMode(req.payload));
+  return all.filter((inv) => inv.createdBy === actorId);
 });
 
 resolver.define<
@@ -703,7 +731,7 @@ resolver.define<
   PersistedInvestigation
 >('createInvestigation', async (req) => {
   const mode = resolveMode(req.payload);
-  const actorId = getOptionalActorId(req);
+  const actorId = requireActorId(req);
   const nowIso = new Date().toISOString();
   const focusService = req.payload?.focusService?.trim() || undefined;
   const issueKey = req.payload?.issueKey?.trim().toUpperCase() || undefined;
@@ -738,13 +766,15 @@ resolver.define<
   { deleted: boolean; investigationId: string }
 >('deleteInvestigation', async (req) => {
   const mode = resolveMode(req.payload);
+  const actorId = requireActorId(req);
   const targetId = req.payload?.investigationId?.trim();
   if (!targetId) {
     throw new Error('investigationId is required.');
   }
   return mutateInvestigations(
     (items) => {
-      const next = items.filter((inv) => inv.id !== targetId);
+      // Only the creator can delete an investigation; others' items are left untouched.
+      const next = items.filter((inv) => !(inv.id === targetId && inv.createdBy === actorId));
       return {
         next,
         result: {
@@ -771,18 +801,21 @@ resolver.define<
   { investigation: PersistedInvestigation; turn: InvestigationTurnRecord }
 >('runInvestigationTurn', async (req) => {
   const mode = resolveMode(req.payload);
-  const actorId = getOptionalActorId(req);
+  const actorId = requireActorId(req);
   const query = req.payload?.query?.trim() ?? '';
   if (!query) {
     throw new Error('Query cannot be empty.');
   }
-  const store = await readStore(mode);
+  const store = await readScoped(req, mode);
   const nowIso = new Date().toISOString();
 
-  const existingList = await listInvestigations(mode);
+  const existingList = (await listInvestigations(mode)).filter((inv) => inv.createdBy === actorId);
   const existingInv = req.payload?.investigationId
     ? existingList.find((inv) => inv.id === req.payload.investigationId)
     : undefined;
+  if (req.payload?.investigationId && !existingInv) {
+    throw new Error('Investigation not found.');
+  }
 
   const effectiveFocusService =
     req.payload?.focusService?.trim() || existingInv?.focusService || undefined;
@@ -832,7 +865,7 @@ resolver.define<
   return mutateInvestigations(
     (items) => {
       const current = existingInv
-        ? items.find((inv) => inv.id === existingInv.id)
+        ? items.find((inv) => inv.id === existingInv.id && inv.createdBy === actorId)
         : undefined;
       if (current) {
         const updated: PersistedInvestigation = {
@@ -886,7 +919,7 @@ resolver.define<
 >('investigateQuery', async (req) => {
   const mode = resolveMode(req.payload);
   const actorId = getOptionalActorId(req);
-  const store = await readStore(mode);
+  const store = await readScoped(req, mode);
   const issueSubject = await resolveIssueSubjectIfPresent(store, req.payload.issueKey, mode);
   const retrievedJiraIssues =
     mode === 'connected'
@@ -916,10 +949,14 @@ resolver.define<
 >('previewChangeImpact', async (req) => {
   const store = await readStore(resolveMode(req.payload));
   const preview = store.previewChangeImpact(req.payload, new Date().toISOString());
-  return {
-    evaluation: serializeGateAEvaluationForUi(store, preview.evaluation),
-    downstreamDependents: preview.downstreamDependents,
-  };
+  return redactForViewer(
+    store,
+    {
+      evaluation: serializeGateAEvaluationForUi(store, preview.evaluation),
+      downstreamDependents: preview.downstreamDependents,
+    },
+    viewerOf(req),
+  );
 });
 
 // Exception management resolvers (two-step secure workflow + backward-compatible grantException)
@@ -938,14 +975,16 @@ resolver.define<
   const actorId = requireActorId(req);
   const days = Number(req.payload.requestedDays ?? req.payload.maxDays ?? 14);
   return mutateStore(
-    (store) =>
-      store.requestException({
+    (store) => {
+      assertDecisionVisible(store, req.payload.decisionId, actorId);
+      return store.requestException({
         decisionId: req.payload.decisionId,
         subjectId: req.payload.subjectId,
         requestedBy: actorId, // Strictly from Forge resolver context, never from form input
         reason: req.payload.reason,
         requestedDays: days,
-      }),
+      });
+    },
     6,
     mode,
   );
@@ -1050,7 +1089,18 @@ resolver.define<
   unknown
 >('simulateWhatIf', async (req) => {
   const mode = resolveMode(req.payload);
-  return mutateStore((store) => store.simulateWhatIf(req.payload.proposal), 6, mode);
+  const viewer = viewerOf(req);
+  return mutateStore(
+    (store) => {
+      assertDecisionVisible(store, req.payload.proposal.decisionId, viewer);
+      return stripHiddenDeep(
+        store.simulateWhatIf(req.payload.proposal),
+        hiddenDecisionIds(store.listDecisions(), viewer, store.listPrincipals()),
+      );
+    },
+    6,
+    mode,
+  );
 });
 
 // Decision lifecycle resolvers (strict backend authorization + no self-approval)
@@ -1084,6 +1134,8 @@ resolver.define<
       recommendation?: string;
     }>;
     quorum?: number;
+    /** Restrict who can see this decision (accountIds). Empty/absent = whole Jira site. */
+    visibleTo?: string[];
     mode?: WorkspaceDataMode;
   },
   unknown
@@ -1145,11 +1197,16 @@ resolver.define<
         affects: req.payload.affects ?? [],
         constraints: engineConstraints,
         quorum: req.payload.quorum,
+        visibleTo: req.payload.visibleTo,
       });
       const displayNames = principalDisplayMap(store.listPrincipals());
       return {
         decision: serializeDecisionForUi(decision, displayNames),
-        gateB: store.getLatestGateB(decision.id) ?? null,
+        // Gate B compares against every decision; hide anything about ones the proposer cannot see.
+        gateB: stripHiddenDeep(
+          store.getLatestGateB(decision.id) ?? null,
+          hiddenDecisionIds(store.listDecisions(), actorId, store.listPrincipals()),
+        ),
       };
     },
     6,
@@ -1248,7 +1305,7 @@ resolver.define<
 resolver.define<{ decisionId: string; at: string; mode?: WorkspaceDataMode }, unknown>(
   'queryAsOf',
   async (req) => {
-    const store = await readStore(resolveMode(req.payload));
+    const store = await readScoped(req, resolveMode(req.payload));
     return store.queryAsOfResolver(req.payload.decisionId, new Date(req.payload.at));
   },
 );
@@ -1257,7 +1314,7 @@ resolver.define<{ decisionId: string; at: string; mode?: WorkspaceDataMode }, un
 resolver.define<{ decisionId?: string; mode?: WorkspaceDataMode }, unknown>(
   'getAuditLedger',
   async (req) => {
-    const store = await readStore(resolveMode(req.payload));
+    const store = await readScoped(req, resolveMode(req.payload));
     return store.getAuditLedger(req.payload?.decisionId);
   },
 );
@@ -1294,17 +1351,21 @@ resolver.define<
     recordInLedger: false,
   });
 
-  return {
-    prSubjectId: res.prSubjectId,
-    advisoryMergeCheck: res.advisoryMergeCheck,
-    markdownReport: res.markdownReport,
-    evaluation: serializeGateAEvaluationForUi(store, res.evaluation),
-  };
+  return redactForViewer(
+    store,
+    {
+      prSubjectId: res.prSubjectId,
+      advisoryMergeCheck: res.advisoryMergeCheck,
+      markdownReport: res.markdownReport,
+      evaluation: serializeGateAEvaluationForUi(store, res.evaluation),
+    },
+    viewerOf(req),
+  );
 });
 
 resolver.define<{ mode?: WorkspaceDataMode }, unknown>('exportGovernanceSnapshot', async (req) => {
   const actorId = getOptionalActorId(req);
-  const store = await readStore(resolveMode(req.payload));
+  const store = await readScoped(req, resolveMode(req.payload));
   return exportGovernanceSnapshotBundle(store, actorId);
 });
 
@@ -1324,6 +1385,44 @@ export async function decisionDriftCheckTrigger(payload: {
     ? await store.detectDriftForSubject(subjectId)
     : [];
   return { success: true, driftResults: driftResults.length };
+}
+
+/**
+ * Scheduled exception-expiry sweep (Forge scheduledTrigger, hourly).
+ * Marks elapsed time-boxed exceptions as expired, writes `exception.expired` audit entries and
+ * re-evaluates the affected subjects so the violation resurfaces. Runs as `system:scheduled-expiry-sweep`.
+ * It only writes when something actually expired, so quiet hours cost no storage revisions.
+ * Exceptions already stop counting at check time; this makes their expiry visible and audited.
+ */
+export async function exceptionExpirySweep(
+  _event?: unknown,
+  _context?: unknown,
+): Promise<{ success: boolean; expired: number; reevaluated: number }> {
+  return runExceptionExpirySweep(new Date().toISOString());
+}
+
+/** Clock-injectable core of the sweep (Forge passes its own invocation context as arg 2). */
+export async function runExceptionExpirySweep(
+  nowIso: string,
+): Promise<{ success: boolean; expired: number; reevaluated: number }> {
+  const now = Date.parse(nowIso);
+  const probe = await readStore('connected');
+  const due = probe
+    .listExceptions()
+    .some((e) => e.status === 'active' && Date.parse(e.expiresAt) <= now);
+  if (!due) return { success: true, expired: 0, reevaluated: 0 };
+  return mutateStore(
+    (store) => {
+      const swept = store.sweepExceptions(nowIso);
+      return {
+        success: true,
+        expired: swept.newlyExpired.length,
+        reevaluated: swept.reevaluated.length,
+      };
+    },
+    6,
+    'connected',
+  );
 }
 
 type ResolverDefinitionsHandler = (

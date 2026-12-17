@@ -124,6 +124,12 @@ export interface DecisionRecord {
   readonly informed: readonly string[];
   /** Authorized human principals permitted to approve/reject/grant exceptions for this decision. */
   readonly approvers: readonly string[];
+  /**
+   * Optional audience restriction. Absent or empty = visible to everyone on the Jira site.
+   * When non-empty only these accountIds (plus the owner, proposer, approvers, deciders,
+   * members of approver teams and site admins) can see the decision.
+   */
+  readonly visibleTo?: readonly string[] | undefined;
   readonly supersedes: readonly string[];
   readonly supersededBy?: string | undefined;
   readonly relatesTo: readonly string[];

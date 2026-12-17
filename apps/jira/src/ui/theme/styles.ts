@@ -95,6 +95,9 @@ export interface UiDecision {
   readonly proposedBy?: string;
   readonly proposedByDisplayName?: string;
   readonly approvers?: string[];
+  /** Audience restriction (accountIds). Empty/absent = visible to the whole Jira site. */
+  readonly visibleTo?: string[];
+  readonly isRestricted?: boolean;
   readonly approverProfiles?: UiApproverProfile[];
   readonly review?: {
     readonly tier: string;

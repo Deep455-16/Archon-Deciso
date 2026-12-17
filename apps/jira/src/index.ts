@@ -4,6 +4,7 @@
 export {
   handler,
   decisionDriftCheckTrigger,
+  exceptionExpirySweep,
 } from './resolvers/index';
 
 // Rovo function handlers

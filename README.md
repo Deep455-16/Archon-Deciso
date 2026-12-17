@@ -14,7 +14,7 @@ Engineering decision intelligence for Jira, built on Atlassian Forge for **Codeg
 <img alt="Rovo" src="https://img.shields.io/badge/Rovo_Agent-6554C0?style=for-the-badge">
 <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
 <img alt="React" src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB">
-<img alt="Tests" src="https://img.shields.io/badge/tests-279_passing-2EA44F?style=for-the-badge">
+<img alt="Tests" src="https://img.shields.io/badge/tests-299_passing-2EA44F?style=for-the-badge">
 
 [Problem](#-the-problem) • [Idea](#-the-idea) • [Features](#-features) • [How it works](#-how-it-works) • [Inside the engine](#-inside-the-engine) • [Governance](#%EF%B8%8F-governance-model) • [Quick start](#-quick-start) • [Status](#-status)
 
@@ -65,7 +65,8 @@ An Architecture Decision Record (ADR) explains *what* was decided and *why*. It 
 | 📋 | **Decision Registry** | Propose, approve and object to decisions |
 | 🕸️ | **Impact Cartographer** | Relationship graph of services, dependencies and decisions |
 | 🔮 | **What-If Studio** | See which tickets change verdict if a decision changes |
-| ⏱️ | **Exceptions & Audit** | Time-boxed exceptions and a SHA-256 hash-chained ledger |
+| ⏱️ | **Exceptions & Audit** | Time-boxed exceptions, an hourly job that expires them and a SHA-256 hash-chained ledger |
+| 🔒 | **Restricted decisions** | Limit who can see a decision. Checks still enforce it; others see only that a restricted decision applies |
 | ⚠️ | **Drift detection** | Surfaces completed work with unresolved governance gaps |
 | 🤖 | **Rovo agent** | Search decisions, check tickets, explore impact and list pending approvals |
 | 🔀 | **Bitbucket PR check** | Advisory check of changed files and dependencies |
@@ -200,7 +201,9 @@ Only **Approved** decisions are enforced. Any state can end in an archive.
 | **No self-approval** | An owner or proposer cannot approve their own decision |
 | **Objections** | An unresolved objection blocks ratification |
 | **Exceptions** | Requested with a reason for 1 to 365 days, then approved by a different, authorised person |
-| **Expiry** | An expired exception stops counting at the next check |
+| **Expiry** | An expired exception stops counting at the next check, and an hourly job marks it expired, audits it and re-checks the ticket |
+| **Objections** | Only approvers, deciders, consulted people and admins can object, so an unrelated user cannot stall a decision |
+| **Visibility** | A decision can name who may see it. Owner, proposer, approvers and site admins always can. Enforced in the backend on every read |
 | **What-if** | Re-evaluates open work against a hypothetical change without saving it |
 | **Audit** | Each entry stores the previous entry's SHA-256 hash, so edits are detectable (not prevented) |
 
@@ -263,11 +266,11 @@ After later changes, run `npm run build` from the project root, then `forge depl
 | Where | What to do |
 |---|---|
 | **Issue panel** | Open a ticket to see its plain-language verdict, cited decision, next action, and collapsed details |
-| **Decisions** | Browse decisions, search/filter, create new rules (with Jira user pickers & `[DEMO]` templates), or download `.json` / `.txt` / `.docx` |
+| **Decisions** | Browse decisions, search/filter, create new rules (with Jira user pickers, an optional **Restrict who can see this decision** setting and `[DEMO]` templates), or download `.json` / `.txt` / `.docx` |
 | **Approvals** | Review and approve or reject pending decisions and temporary exceptions (no self-approval) |
 | **Impact** | Explore the dependency map, test hypothetical changes, or run Jira issue & pull request diff checks |
 | **Follow-ups** | Review unreviewed changes to covered services, manage temporary exceptions, and inspect the audit history |
-| **Ask** | Run rule-based lookups or open Atlassian Rovo Chat with 10 grounded actions |
+| **Ask** | Run rule-based lookups or open Atlassian Rovo Chat with 10 grounded actions. Saved investigations are private to the person who ran them |
 | **About** | Read the problem overview, 3-step workflow, verdict meanings, and current limitations |
 
 ### Questions to ask the Rovo agent
@@ -301,16 +304,25 @@ npm run build
 - Checks are **advisory**. Nothing blocks a ticket change or a merge.
 - Ticket text is read with fixed language patterns, so unusual phrasing can be missed.
 - Only recorded decisions are checked. `NOT_GOVERNED` does not mean “safe”.
-- Stored results are not yet filtered by each viewer's ticket permissions.
-- Do not rely on the project for real access control or compliance yet. See [SECURITY.md](SECURITY.md).
+- **Visibility is opt-in, per decision.** A decision with no audience is readable by everyone who can open the app on your Jira site. Data is stored per Jira installation, so another company's installation cannot see it.
+- Visibility follows account IDs you choose, **not** Jira project or issue permissions, so stored ticket results can still show ticket content to someone who cannot open the ticket.
+- A restricted decision is hidden from reads and from the Bitbucket snapshot export (so the pull request check will not enforce it). Someone who runs a change check it governs is told that “a restricted decision applies”.
+- The proposer picks the approvers. There is no administrator-managed approver list yet, and ticket evaluation, context sync and what-if are not role-gated.
+- Automated tests use mocked Atlassian APIs. Live Rovo chat, the Bitbucket check and the hourly expiry job were not covered by automated end-to-end tests, and have not been verified beyond manual checks by the author.
+- It has not been used by a real team yet. Do not rely on the project for real access control or compliance yet. See [SECURITY.md](SECURITY.md).
 
 ## 🛣️ Roadmap
 
 - [x] Restrict who can approve exceptions
-- [ ] Verify the requester on the one-step exception grant
-- [x] Register, deploy and test the Bitbucket pull request check
-- [ ] Respect each viewer’s ticket permissions for stored results
-- [x] End-to-end tests on a live development site
+- [x] Disable the one-step exception grant (it trusted a client-supplied requester)
+- [x] Per-decision visibility, enforced in the backend
+- [x] Only stakeholders can object; saved investigations are private
+- [x] Scheduled exception-expiry job
+- [x] Register, deploy and try the Bitbucket pull request check on a development repository
+- [ ] Respect each viewer’s Jira project and ticket permissions for stored results
+- [ ] Administrator-managed approver list and roles on the remaining open resolvers
+- [ ] Automated end-to-end tests against a live Atlassian site
+- [ ] Trial with a real team
 
 ## ❓ FAQ
 
@@ -319,6 +331,8 @@ npm run build
 **Does it block merges or ticket changes?** No. It is advisory.
 
 **Why not just use a wiki of ADRs?** A wiki waits to be read. Archon-Deciso raises the relevant decision on the ticket itself.
+
+**Who can see a decision?** Everyone on your Jira site, unless you turn on *Restrict who can see this decision* and pick an audience. Owner, proposer, approvers and site admins always keep access. Another company's Jira site never sees your data.
 
 **What if the rule is wrong for one case?** Request a time-limited exception, or propose a replacement decision.
 
@@ -356,11 +370,11 @@ docs               Architecture, verification and traceability notes
 
 | Area | State |
 |---|---|
-| Engine | ✅ 166 tests passing |
-| Jira app | ✅ 107 tests passing, running on a development site (native Atlassian Design System UI, 10 Rovo actions, `.json`/`.txt`/`.docx` exports) |
-| Bitbucket PR check | ✅ 6 tests passing; registered, deployed and verified on a development repository (advisory only) |
+| Engine | ✅ 176 tests passing |
+| Jira app | ✅ 117 tests passing, running on a development site (native Atlassian Design System UI, 10 Rovo actions, `.json`/`.txt`/`.docx` exports) |
+| Bitbucket PR check | ✅ 6 tests passing (mocked Bitbucket API); registered and deployed to a development repository, checked manually by the author (advisory only) |
 
-Automated tests do not replace end-to-end checks on a live Atlassian site.
+Automated tests use mocked Atlassian APIs and do not replace end-to-end checks on a live Atlassian site.
 
 ---
 

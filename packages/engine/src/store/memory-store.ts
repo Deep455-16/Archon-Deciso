@@ -2269,6 +2269,8 @@ export class GovernanceEngineStore {
       recommendation: string;
     }>;
     quorum?: number | undefined;
+    /** Optional audience restriction (accountIds). Owner, proposer and approvers are always included. */
+    visibleTo?: readonly string[] | undefined;
   }): Promise<DecisionRecord> {
     const cleanTitle = params.title.trim();
     const cleanSummary = params.summary.trim();
@@ -2410,6 +2412,18 @@ export class GovernanceEngineStore {
       consulted: [],
       informed: [],
       approvers: uniqueApprovers,
+      ...((params.visibleTo ?? []).map((v) => v.trim()).filter(Boolean).length > 0
+        ? {
+            visibleTo: [
+              ...new Set([
+                ...(params.visibleTo ?? []).map((v) => v.trim()).filter(Boolean),
+                cleanOwner,
+                proposer,
+                ...uniqueApprovers,
+              ]),
+            ],
+          }
+        : {}),
       relatesTo: [],
       conflictsWith: [],
       sourceUrl: `#decisions/${decisionId}`,

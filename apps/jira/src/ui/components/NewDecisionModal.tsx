@@ -141,6 +141,8 @@ export function NewDecisionModal({
   const [reversibility, setReversibility] = useState<'two-way-door' | 'one-way-door' | 'unknown'>('one-way-door');
   const [blastRadius, setBlastRadius] = useState<'component' | 'team' | 'cross-team' | 'org'>('cross-team');
   const [approverProfiles, setApproverProfiles] = useState<UiApproverProfile[]>([]);
+  const [restrictVisibility, setRestrictVisibility] = useState(false);
+  const [audienceProfiles, setAudienceProfiles] = useState<UiApproverProfile[]>([]);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -329,6 +331,8 @@ export function NewDecisionModal({
         blastRadius,
         approvers: approverProfiles.map((a) => a.accountId),
         approverProfiles,
+        // Owner, proposer and approvers always keep access; the backend adds them to the list.
+        visibleTo: restrictVisibility ? audienceProfiles.map((a) => a.accountId) : [],
         constraints: payloadConstraints,
       })) as { decision?: { id?: string } };
 
@@ -803,6 +807,33 @@ export function NewDecisionModal({
                     error={errors['approvers']}
                     placeholder="Search Jira users to add as approvers..."
                   />
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: token('space.100', '8px') }}>
+                    <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px' }}>
+                      <input
+                        type="checkbox"
+                        checked={restrictVisibility}
+                        onChange={(e) => setRestrictVisibility(e.target.checked)}
+                      />
+                      Restrict who can see this decision
+                    </label>
+                    <span style={{ fontSize: '12px', color: token('color.text.subtle') }}>
+                      {restrictVisibility
+                        ? 'Only the people you add below, the owner, the proposer, the approvers and Jira site admins can see it. Change checks still run against it; others only see that "a restricted decision applies".'
+                        : 'Off: everyone who can open this app on your Jira site can read the decision.'}
+                    </span>
+                    {restrictVisibility && (
+                      <JiraUserPicker
+                        label="People who can see this decision"
+                        description="Optional extra viewers. Owner, proposer, approvers and site admins always can."
+                        mode="multiple"
+                        selected={audienceProfiles}
+                        onChange={setAudienceProfiles}
+                        excludedReason=""
+                        placeholder="Search Jira users to give access..."
+                      />
+                    )}
+                  </div>
 
                   <div
                     style={{

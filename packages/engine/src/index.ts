@@ -9,6 +9,7 @@ export * from './classify/gate-a.js';
 export * from './adrkit/gate-b.js';
 export * from './governance/lifecycle.js';
 export * from './governance/exceptions.js';
+export * from './governance/visibility.js';
 export * from './temporal/as-of.js';
 export * from './whatif/simulate.js';
 export * from './audit/ledger.js';

@@ -3,6 +3,8 @@ import api, { route } from '@forge/api';
 import {
   createSampleDataset,
   GovernanceEngineStore,
+  scopeSnapshotForViewer,
+  type AuditChainVerification,
   type GovernanceStateSnapshot,
 } from '@decision-intelligence/engine';
 
@@ -297,6 +299,22 @@ export async function loadStoreWithRevision(
 export async function readStore(mode: WorkspaceDataMode = 'connected'): Promise<GovernanceEngineStore> {
   const { store } = await loadStoreWithRevision(mode);
   return store;
+}
+
+/**
+ * Viewer-scoped read. Everything that belongs to, or cites, a restricted decision the viewer is not
+ * allowed to see is removed before any resolver, Rovo action or search touches the data, so a new
+ * read path cannot forget to filter. `viewerId === null` (unauthenticated) fails closed.
+ * Never use the result to persist state: it is a filtered copy.
+ */
+export async function readViewerStore(
+  mode: WorkspaceDataMode,
+  viewerId: string | null,
+): Promise<{ store: GovernanceEngineStore; ledgerVerification: AuditChainVerification }> {
+  const full = await readStore(mode);
+  const ledgerVerification = full.verifyLedger();
+  const scoped = scopeSnapshotForViewer(full.exportSnapshot(), viewerId);
+  return { store: new GovernanceEngineStore(scoped), ledgerVerification };
 }
 
 export async function loadStore(mode: WorkspaceDataMode = 'connected'): Promise<GovernanceEngineStore> {

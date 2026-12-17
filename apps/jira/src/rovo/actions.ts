@@ -1,16 +1,33 @@
 import {
   evaluateGateB,
+  hiddenDecisionIds,
   evaluatePullRequestChange,
   retrieveGraveyardNotices,
   type ChangeSubject,
   type DecisionConstraint,
   type DecisionRecord,
 } from '@decision-intelligence/engine';
-import { fetchIssue, mutateStore, readStore } from '../resolvers/jira-store';
+import { fetchIssue, mutateStore, readViewerStore } from '../resolvers/jira-store';
+import { RESTRICTED_NOTICE } from '../resolvers/redaction';
 
-export async function askSearch(p: { query?: string }) {
+/**
+ * Who is asking? Forge passes the invoking principal in the action context. If it is missing the
+ * caller is treated as unverified and sees only unrestricted decisions (fail closed).
+ */
+export function rovoViewerId(ctx: unknown): string | null {
+  const c = ctx as { principal?: { accountId?: unknown }; accountId?: unknown } | undefined;
+  const raw = c?.principal?.accountId ?? c?.accountId;
+  return typeof raw === 'string' && raw.trim() && !raw.startsWith('system:') ? raw.trim() : null;
+}
+
+async function readActionStore(ctx: unknown) {
+  return (await readViewerStore('connected', rovoViewerId(ctx))).store;
+}
+
+
+export async function askSearch(p: { query?: string }, ctx?: unknown) {
   const query = (p.query ?? '').trim();
-  const store = await readStore();
+  const store = await readActionStore(ctx);
   const [results, graveyard] = await Promise.all([
     store.searchDecisions(query, 6),
     Promise.resolve(retrieveGraveyardNotices(store.listDecisions(), query, 0.4)),
@@ -22,9 +39,9 @@ export async function askSearch(p: { query?: string }) {
   };
 }
 
-export async function askDecision(p: { decisionId?: string }) {
+export async function askDecision(p: { decisionId?: string }, ctx?: unknown) {
   const decisionId = (p.decisionId ?? '').trim().toUpperCase();
-  const store = await readStore();
+  const store = await readActionStore(ctx);
   const decision = store.getDecision(decisionId);
   if (!decision) {
     return { found: false, decision: 'Not found', decisionId };
@@ -37,7 +54,7 @@ export async function askDecision(p: { decisionId?: string }) {
   };
 }
 
-export async function askTicket(p: { issueKey?: string }) {
+export async function askTicket(p: { issueKey?: string }, ctx?: unknown) {
   const issueKey = (p.issueKey ?? '').trim().toUpperCase();
   if (!issueKey) {
     throw new Error('issueKey is required.');
@@ -58,23 +75,43 @@ export async function askTicket(p: { issueKey?: string }) {
     createdAt: issue.created,
   };
 
+  const viewer = rovoViewerId(ctx);
   return mutateStore((store) => {
     const result = store.evaluateChangeGateA(subject, 'system:rovo', new Date().toISOString());
+    // Checked against EVERY decision, but shown redacted: a restricted decision the asker cannot
+    // see surfaces only as a generic notice with its verdict.
+    const hidden = hiddenDecisionIds(store.listDecisions(), viewer, store.listPrincipals());
+    const mentionsHidden = (v: unknown) => {
+      const json = JSON.stringify(v) ?? '';
+      for (const id of hidden) if (json.includes(id)) return true;
+      return false;
+    };
     return {
       issueKey,
       source: 'live-jira' as const,
       verdict: result.effectiveVerdict,
       rawVerdict: result.overallVerdict,
       confidence: result.confidence,
-      findings: result.findings,
-      groundedExplanation: result.groundedExplanation,
+      findings: result.findings.map((f) =>
+        hidden.has(f.decisionId)
+          ? {
+              verdict: f.verdict,
+              confidence: f.confidence,
+              decisionId: 'RESTRICTED',
+              explanation: RESTRICTED_NOTICE,
+            }
+          : f,
+      ),
+      groundedExplanation: mentionsHidden(result.groundedExplanation)
+        ? RESTRICTED_NOTICE
+        : result.groundedExplanation,
     };
   });
 }
 
-export async function askWhatIf(p: { decisionId?: string; summary?: string }) {
+export async function askWhatIf(p: { decisionId?: string; summary?: string }, ctx?: unknown) {
   const decisionId = (p.decisionId ?? '').trim().toUpperCase();
-  const store = await readStore();
+  const store = await readActionStore(ctx);
   return store.simulateWhatIf({
     decisionId,
     action: 'remove',
@@ -82,8 +119,8 @@ export async function askWhatIf(p: { decisionId?: string; summary?: string }) {
   });
 }
 
-export async function askImpact(p: { target?: string }) {
-  const store = await readStore();
+export async function askImpact(p: { target?: string }, ctx?: unknown) {
+  const store = await readActionStore(ctx);
   const target = (p.target ?? '').trim();
   const graph = store.getGraph();
   const lower = target.toLowerCase();
@@ -168,8 +205,8 @@ export async function askImpact(p: { target?: string }) {
   };
 }
 
-export async function askPending(p: { domain?: string }) {
-  const store = await readStore();
+export async function askPending(p: { domain?: string }, ctx?: unknown) {
+  const store = await readActionStore(ctx);
   const domainFilter = p.domain?.trim().toLowerCase();
   const allDecisions = store.listDecisions();
   const pendingDecisions = allDecisions
@@ -215,8 +252,8 @@ export async function askPreflight(p: {
   description?: string;
   service?: string;
   changedFiles?: string;
-}) {
-  const store = await readStore();
+}, ctx?: unknown) {
+  const store = await readActionStore(ctx);
   const title = (p.title ?? '').trim() || 'Proposed change preflight';
   const componentNames = (p.service ?? '')
     .split(',')
@@ -248,8 +285,8 @@ export async function askPrDiff(p: {
   title?: string;
   repositorySlug?: string;
   unifiedDiff?: string;
-}) {
-  const store = await readStore();
+}, ctx?: unknown) {
+  const store = await readActionStore(ctx);
   const result = evaluatePullRequestChange(store, {
     prId: 'ROVO-PR',
     title: (p.title ?? '').trim() || 'Rovo PR Diff Check',
@@ -276,8 +313,8 @@ export async function askEvaluateProposal(p: {
   domain?: string;
   affectedServices?: string;
   forbidTerms?: string;
-}) {
-  const store = await readStore();
+}, ctx?: unknown) {
+  const store = await readActionStore(ctx);
   const nowIso = new Date().toISOString();
   const today = nowIso.slice(0, 10);
   const affectedServices = (p.affectedServices ?? '')
@@ -381,8 +418,8 @@ export async function askEvaluateProposal(p: {
   };
 }
 
-export async function askExceptions(p: { status?: string; decisionId?: string }) {
-  const store = await readStore();
+export async function askExceptions(p: { status?: string; decisionId?: string }, ctx?: unknown) {
+  const store = await readActionStore(ctx);
   const statusFilter = p.status?.trim().toLowerCase();
   const decFilter = p.decisionId?.trim().toUpperCase();
   const all = store.listExceptions();

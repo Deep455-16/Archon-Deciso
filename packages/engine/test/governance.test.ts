@@ -250,12 +250,19 @@ describe('Approval voting', () => {
 });
 
 describe('Objections', () => {
-  it('should raise objection', () => {
-    const decision = createTestDecision({ review: { tier: 'arb', quorum: 2, approvals: [], objections: [] } });
+  it('should raise objection (approver / consulted stakeholder)', () => {
+    const decision = createTestDecision({ approvers: ['@alex-dev'], review: { tier: 'arb', quorum: 2, approvals: [], objections: [] } });
     const updated = raiseObjection({ decision, objectionId: 'OBJ-1', actorId: '@alex-dev', summary: 'This violates policy', nowIso: '2026-01-15T10:00:00Z', principals });
     expect(updated.review.objections.length).toBe(1);
     expect(updated.review.objections[0]!.id).toBe('OBJ-1');
     expect(updated.review.objections[0]!.resolved).toBe(false);
+    const consulted = createTestDecision({ approvers: [], deciders: [], consulted: ['@alex-dev'], review: { tier: 'arb', quorum: 2, approvals: [], objections: [] } });
+    expect(raiseObjection({ decision: consulted, objectionId: 'OBJ-1', actorId: '@alex-dev', summary: 'Consulted objection', nowIso: '2026-01-15T10:00:00Z', principals }).review.objections.length).toBe(1);
+  });
+
+  it('should NOT let an unrelated site user raise an objection (cannot stall a decision)', () => {
+    const decision = createTestDecision({ approvers: ['@maya-chen'], deciders: [], consulted: [], review: { tier: 'arb', quorum: 2, approvals: [], objections: [] } });
+    expect(() => raiseObjection({ decision, objectionId: 'OBJ-1', actorId: '@alex-dev', summary: 'Drive-by objection', nowIso: '2026-01-15T10:00:00Z', principals })).toThrow(/not authorized to object/);
   });
 
   it('should reject short objection', () => {
