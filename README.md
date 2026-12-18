@@ -74,20 +74,20 @@ Captured from the running Forge UI and issue panel in a local test harness, usin
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/dashboard.png"><img src="docs/assets/screenshots/dashboard.png" alt="Archon-Deciso Decisions page listing two decisions with status, affected service and owner"></a><br><sub><b>Decision Registry.</b> Every rule with its status, the services and paths it covers, and its owner.</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/decision-registry.png"><img src="docs/assets/screenshots/decision-registry.png" alt="Decision detail dialog showing the rule, rationale, constraint and approvals"></a><br><sub><b>Decision detail.</b> The rule in plain words, why it exists, the checkable constraint and who signed off.</sub></td>
+    <td width="50%"><a href="docs/dashboard.png"><img src="docs/dashboard.png" alt="Archon-Deciso Decisions page listing two decisions with status, affected service and owner"></a><br><sub><b>Decision Registry.</b> Every rule with its status, the services and paths it covers, and its owner.</sub></td>
+    <td width="50%"><a href="docs/decision-registry.png"><img src="docs/decision-registry.png" alt="Decision detail dialog showing the rule, rationale, constraint and approvals"></a><br><sub><b>Decision detail.</b> The rule in plain words, why it exists, the checkable constraint and who signed off.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/conflict-detection.png"><img src="docs/assets/screenshots/conflict-detection.png" alt="Impact tab with dependency map and a change check that conflicts with DEC-001"></a><br><sub><b>Conflict detection.</b> A proposed change is checked against approved decisions and flagged with the decision it breaks.</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/jira-integration.png"><img src="docs/assets/screenshots/jira-integration.png" alt="Jira issue panel showing a conflict with DEC-001 and a Request exception button"></a><br><sub><b>Jira issue panel.</b> The verdict and the cited decision appear on the ticket itself.</sub></td>
+    <td width="50%"><a href="docs/conflict-detection.png"><img src="docs/conflict-detection.png" alt="Impact tab with dependency map and a change check that conflicts with DEC-001"></a><br><sub><b>Conflict detection.</b> A proposed change is checked against approved decisions and flagged with the decision it breaks.</sub></td>
+    <td width="50%"><a href="docs/jira-integration.png"><img src="docs/jira-integration.png" alt="Jira issue panel showing a conflict with DEC-001 and a Request exception button"></a><br><sub><b>Jira issue panel.</b> The verdict and the cited decision appear on the ticket itself.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/approval-workflow.png"><img src="docs/assets/screenshots/approval-workflow.png" alt="Approvals tab showing a decision waiting for the signed-in reviewer with Approve and Reject buttons"></a><br><sub><b>Approval workflow.</b> A named reviewer sees the proposal waiting for sign-off. Proposers cannot approve their own decision.</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/decisions-history.png"><img src="docs/assets/screenshots/decisions-history.png" alt="Audit history table with SHA-256 hash chain entries"></a><br><sub><b>History and audit.</b> A SHA-256 hash-chained ledger of every proposal, approval and check.</sub></td>
+    <td width="50%"><a href="docs/approval-workflow.png"><img src="docs/approval-workflow.png" alt="Approvals tab showing a decision waiting for the signed-in reviewer with Approve and Reject buttons"></a><br><sub><b>Approval workflow.</b> A named reviewer sees the proposal waiting for sign-off. Proposers cannot approve their own decision.</sub></td>
+    <td width="50%"><a href="docs/decisions-history.png"><img src="docs/decisions-history.png" alt="Audit history table with SHA-256 hash chain entries"></a><br><sub><b>History and audit.</b> A SHA-256 hash-chained ledger of every proposal, approval and check.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/rovo-agent.png"><img src="docs/assets/screenshots/rovo-agent.png" alt="Ask tab with a saved investigation returning a confirmed violation with cited decision"></a><br><sub><b>Ask tab.</b> Rule-based, cited answers from the same engine the Rovo agent uses. This is the in-app lookup, not a Rovo Chat session.</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/bitbucket-pr-checks.png"><img src="docs/assets/screenshots/bitbucket-pr-checks.png" alt="Pull request diff check with merge-check output and generated pull request comment"></a><br><sub><b>Pull request diff check.</b> Paste a diff in Jira to preview the advisory result and the comment the Bitbucket check would post. The automatic check on real pull requests is a separate app.</sub></td>
+    <td width="50%"><a href="docs/rovo-agent.png"><img src="docs/rovo-agent.png" alt="Ask tab with a saved investigation returning a confirmed violation with cited decision"></a><br><sub><b>Ask tab.</b> Rule-based, cited answers from the same engine the Rovo agent uses. This is the in-app lookup, not a Rovo Chat session.</sub></td>
+    <td width="50%"><a href="docs/bitbucket-pr-checks.png"><img src="docs/bitbucket-pr-checks.png" alt="Pull request diff check with merge-check output and generated pull request comment"></a><br><sub><b>Pull request diff check.</b> Paste a diff in Jira to preview the advisory result and the comment the Bitbucket check would post. The automatic check on real pull requests is a separate app.</sub></td>
   </tr>
 </table>
 
