@@ -10,7 +10,7 @@
 
 Engineering decision intelligence for Jira, built on Atlassian Forge for **Codegeist 2026**.
 
-<a href="YOUTUBE_URL_HERE"><img alt="Watch demo" src="https://img.shields.io/badge/%E2%96%B6_Watch_demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
+<a href="https://youtu.be/1AqTb7Mu-CM"><img alt="Watch demo" src="https://img.shields.io/badge/%E2%96%B6_Watch_demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
 <a href="#-install-on-your-jira-site"><img alt="Try Archon-Deciso" src="https://img.shields.io/badge/Try_Archon--Deciso-1868DB?style=for-the-badge&logo=atlassian&logoColor=white"></a>
 <a href="https://github.com/Deep455-16/Archon-Deciso"><img alt="Source code" src="https://img.shields.io/badge/Source_code-181717?style=for-the-badge&logo=github&logoColor=white"></a>
 <img alt="Codegeist 2026" src="https://img.shields.io/badge/Atlassian-Codegeist_2026-6554C0?style=for-the-badge">
