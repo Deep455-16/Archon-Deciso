@@ -76,7 +76,7 @@ describe('Phase 1: Real Decision Governance, Authorization, Gate A & Exceptions'
       blastRadius: 'component',
       owner: proposer,
       proposedBy: proposer,
-      approvers: [proposer, reviewer1],
+      approvers: [proposer, reviewer1, reviewer2],
       affectedServices: ['ledger-service'],
       affectedPaths: [],
       affects: [],

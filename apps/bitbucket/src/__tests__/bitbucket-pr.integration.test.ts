@@ -253,7 +253,7 @@ describe('Bitbucket Forge App — Advisory Pull Request Checks (Phase 2)', () =>
       blastRadius: 'team',
       owner: 'acc-alice',
       proposedBy: 'acc-alice',
-      approvers: ['acc-bob'],
+      approvers: ['acc-bob', 'acc-carol'],
       affectedServices: ['payment-processing-service'],
       affectedPaths: ['services/payment-processing/**'],
       affects: [],
@@ -270,6 +270,7 @@ describe('Bitbucket Forge App — Advisory Pull Request Checks (Phase 2)', () =>
       ],
     });
     await jiraStore.approveDecision(dec.id, 'acc-bob');
+    await jiraStore.approveDecision(dec.id, 'acc-carol');
 
     mockBitbucketState.repoSnapshotJson = JSON.stringify(
       exportGovernanceSnapshotBundle(jiraStore, 'acc-alice', '2026-12-13T15:00:00Z'),

@@ -494,3 +494,40 @@ The following items were **NOT** modified or deleted and await separate review:
 2. **Investigate Gate B `deciders` format warning on live `712020:...` account IDs** (reported in P3.1 live Rovo reply on `DEC-001`) and check why two `Archon-Deciso Agent` entries appeared in the Rovo picker.
 3. **Bitbucket IP allowlist / Custom merge checks:** Re-run P3.2 from an allowlisted network/VPN or with IP allowlisting disabled.
 4. **Submission packaging:** Record & upload YouTube demo video, optionally approve production Forge deploy + Developer Console Distribution installation link, and add both URLs to `README.md` before the 22 Dec 2026 deadline.
+
+
+---
+
+## 13. Rovo Identity & Agent Registration Remediation (branch `fix/rovo-identity-and-agent-registration`, base `bf2c293`)
+
+### 13.1 Gate B `invalid decider format` — **VERIFIED root cause (code + runtime)**
+- **Symptom (live, dev site):** `DEC-001` Gate B reported a schema error for `712020:…` account IDs.
+- **Root cause:** `@adrkit/core@0.20.1` `schema/adr.schema.js` line 4 defines `Identity = /^(@[A-Za-z0-9-]+|team:[a-z0-9-]+|[^@\s]+@[^@\s]+\.[^@\s]+)$/` ("Expected @handle, team:slug, or an email address"). It is used by `deciders`, `consulted`, `informed`, `review.approvals`, `review.objections[].by`, `provenance.ratifiedBy`. `projectDecisionToAdr()` (`packages/engine/src/adrkit/gate-b.ts`) passed our raw Jira account IDs straight into `AdrFrontmatter.safeParse`. Confirmed by running `AdrFrontmatter.shape.deciders.safeParse(['712020:abc'])` → `success=false`.
+- **Not a bug in** `requireActorId`, our approver eligibility, or approval persistence: those compare raw account IDs and never go through the adrkit schema.
+- **Side effect worth knowing:** any non-handle ID (including test IDs like `acc-bob`) silently failed adrkit projection, so Gate B escalation/quorum pre-flight was effectively skipped for them. After the fix Gate B truly evaluates, so SEC-HIGH-01's derived quorum (2) now applies to those proposals. Three test fixtures that proposed a Gate-B-escalating decision with only one eligible approver were updated to supply two approvers (no assertion weakened).
+
+### 13.2 Fix
+- Canonical identity in our store is unchanged: the **original Atlassian account ID**. A reversible encoding is applied **only at the adrkit boundary** (`toAdrIdentity` / `fromAdrIdentity` in `gate-b.ts`): already-valid identities pass through; others become `@acct-<alnum with -xHH- escapes>`; whitespace/empty IDs are intentionally left invalid so they are still rejected. Applied to deciders, consulted, informed, approvals, objection authors, ratifiedBy, identity-directory principals/teams, codeowners/catalog owners and `humanRequestedBy`; the routed escalation target is decoded back to the original ID.
+- No change to `requireActorId`, authorization, quorum, visibility or audit code. No validation disabled.
+- Files: `packages/engine/src/adrkit/gate-b.ts`.
+
+### 13.3 Regression tests
+- New `packages/engine/test/colon-account-id-gate-b.test.ts` (4 tests): round-trip/injectivity/malformed handling; production `proposeDecision` → Gate B with colon IDs (no schema failure), outsider rejected, self-approval rejected, eligible approve, duplicate approval idempotent, quorum 2 enforced, original IDs preserved in `review.approvals`; empty and malformed actor IDs rejected.
+- Updated fixtures (derived quorum now applies): `packages/engine/test/phase1-real-decisions.test.ts`, `apps/jira/src/__tests__/phase6-e2e-workflows.integration.test.ts`, `apps/bitbucket/src/__tests__/bitbucket-pr.integration.test.ts`.
+
+### 13.4 Duplicate `Archon-Deciso Agent` — **no code defect found (external/stale registration)**
+- `apps/jira/manifest.yml` declares exactly **one** `rovo:agent` (`archon-deciso-rovo`); the key has been unchanged since the first commit. The only other `rovo:agent` in the repo is `spikes/forge-manifest/manifest.yml` (different name "Decision Intelligence", placeholder app ID `11111111-…`, never deployed).
+- Candidate external causes (not provable offline): the app installed twice / two environments on the same site, or a stale Rovo picker cache. **UNVERIFIED** — requires the Forge/Rovo admin view on the dev site (`forge install list -e development`, Atlassian Administration → Apps). No manifest change made.
+
+### 13.5 Local validation (exact)
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0 |
+| `npm test` | exit 0 — engine 180/180, bitbucket 6/6, jira 133/133 (**319 total**; was 315 + 4 new) |
+| `npm run build` | exit 0 (existing >500 kB chunk warnings) |
+| `forge lint` (jira) | 0 errors, 0 warnings, 1 expected `MAJOR_VERSION_RULE` approval (scope removal) → CLI exit 1; PermissionLinter "Unknown product" warning |
+| `forge lint` (bitbucket) | exit 0, no issues |
+
+### 13.6 Remaining live verification (NOT executed)
+Deploy to development, `forge install --upgrade`, then: Rovo picker shows one agent; multi-action Rovo chat; Gate B on `DEC-001` shows no schema error with `712020:` IDs; authorised vs unauthorised approval; self-approval blocked; Gate A / Check Impact. Nothing in this section was run against the deployed app.

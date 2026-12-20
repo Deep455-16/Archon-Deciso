@@ -38,6 +38,35 @@ import type {
   PrincipalRecord,
 } from '../model/types.js';
 
+/**
+ * adrkit's `Identity` schema only accepts `@handle` (`[A-Za-z0-9-]+`), `team:slug` or an email.
+ * Atlassian account IDs (e.g. `712020:uuid`, `557058:uuid`) contain `:` and are rejected, which
+ * surfaced as `invalid decider format` for Gate B. Canonical identity inside our store stays the
+ * ORIGINAL account ID; this reversible encoding is applied ONLY at the adrkit boundary.
+ * Encoding: already-valid ids pass through; otherwise `@` + each char outside [A-Za-z0-9] as `-xHH-`
+ * (hex code point), which is injective and decodable.
+ */
+const ADR_IDENTITY_VALID = /^(@[A-Za-z0-9-]+|team:[a-z0-9-]+|[^@\s]+@[^@\s]+\.[^@\s]+)$/;
+const ADR_ENCODED = /^@acct-([A-Za-z0-9-]+)$/;
+
+export function toAdrIdentity(id: string): string {
+  if (id.length === 0 || /\s/.test(id)) return id; // leave malformed ids invalid so they are still rejected
+  if (ADR_IDENTITY_VALID.test(id)) return id;
+  let out = '@acct-';
+  for (const ch of id) {
+    out += /[A-Za-z0-9]/.test(ch) ? ch : `-x${(ch.codePointAt(0) ?? 0).toString(16)}-`;
+  }
+  return out;
+}
+
+export function fromAdrIdentity(id: string): string {
+  const m = ADR_ENCODED.exec(id);
+  if (!m) return id;
+  return (m[1] ?? '').replace(/-x([0-9a-f]+)-/g, (_s, hex: string) =>
+    String.fromCodePoint(parseInt(hex, 16)),
+  );
+}
+
 export function toAdrStatus(status: DecisionStatus): AdrStatus {
   switch (status) {
     case 'Draft':
@@ -127,9 +156,9 @@ export function projectDecisionToAdr(
     title: decision.title,
     status: adrStatus,
     date: decision.date,
-    deciders: [...decision.deciders],
-    consulted: [...decision.consulted],
-    informed: [...decision.informed],
+    deciders: decision.deciders.map(toAdrIdentity),
+    consulted: decision.consulted.map(toAdrIdentity),
+    informed: decision.informed.map(toAdrIdentity),
     tags: uniqueTags,
     scope: decision.scope,
     ...(decision.domain !== undefined ? { domain: decision.domain } : {}),
@@ -158,7 +187,7 @@ export function projectDecisionToAdr(
     provenance: {
       authoredBy: decision.provenance.authoredBy,
       ...(decision.provenance.ratifiedBy !== undefined
-        ? { ratifiedBy: decision.provenance.ratifiedBy }
+        ? { ratifiedBy: toAdrIdentity(decision.provenance.ratifiedBy) }
         : {}),
       ...(decision.provenance.agentName !== undefined
         ? { agent: { name: decision.provenance.agentName } }
@@ -170,9 +199,9 @@ export function projectDecisionToAdr(
         ? { tierReason: decision.review.tierReason }
         : {}),
       quorum: Math.max(1, decision.review.quorum),
-      approvals: [...decision.review.approvals],
+      approvals: decision.review.approvals.map(toAdrIdentity),
       objections: decision.review.objections.map((o) => ({
-        by: o.by,
+        by: toAdrIdentity(o.by),
         summary: o.summary,
         resolved: o.resolved,
       })),
@@ -458,18 +487,20 @@ export function evaluateGateB(input: EvaluateGateBInput): GateBEvaluationResult 
 
   const identity: IdentityDirectorySnapshot = {
     principals: input.principals.map((p) => ({
-      id: p.id,
+      id: toAdrIdentity(p.id),
       active: p.active,
       kind: p.kind,
     })),
     teams: input.principals
       .filter((p) => p.kind === 'team')
       .map((t) => ({
-        id: t.id,
-        members: t.members ?? [],
+        id: toAdrIdentity(t.id),
+        members: (t.members ?? []).map(toAdrIdentity),
       })),
-    codeowners,
-    catalogOwners,
+    codeowners: codeowners.map((r) => ({ ...r, owners: r.owners.map(toAdrIdentity) })),
+    catalogOwners: Object.fromEntries(
+      Object.entries(catalogOwners).map(([k, v]) => [k, v.map(toAdrIdentity)]),
+    ),
   };
 
   const routingEvidence: RoutingTriggerEvidence = {
@@ -480,7 +511,7 @@ export function evaluateGateB(input: EvaluateGateBInput): GateBEvaluationResult 
       ? { dataResidency: { present: true } }
       : {}),
     ...(input.humanRequestedBy !== undefined
-      ? { humanRequested: { requester: input.humanRequestedBy } }
+      ? { humanRequested: { requester: toAdrIdentity(input.humanRequestedBy) } }
       : {}),
   };
 
@@ -528,7 +559,7 @@ export function evaluateGateB(input: EvaluateGateBInput): GateBEvaluationResult 
 
   const targetDesc =
     report.routing.target.kind === 'resolved'
-      ? `routed to ${report.routing.target.human} (via ${report.routing.target.via})`
+      ? `routed to ${fromAdrIdentity(report.routing.target.human)} (via ${report.routing.target.via})`
       : report.routing.target.kind === 'unresolved'
         ? 'escalation required (named human target unresolved — requires admin assignment)'
         : 'no mandatory escalation trigger proven';
@@ -553,7 +584,10 @@ export function evaluateGateB(input: EvaluateGateBInput): GateBEvaluationResult 
     contradictedDecisionIds,
     escalate: report.routing.escalate,
     escalationReasons: report.routing.reasons,
-    routeTarget: report.routing.target,
+    routeTarget:
+      report.routing.target.kind === 'resolved'
+        ? { ...report.routing.target, human: fromAdrIdentity(report.routing.target.human) }
+        : report.routing.target,
     canProceedWithoutEscalation: report.outcome === 'ok' && !report.routing.escalate,
     summary: summaryParts.join(' · '),
   };

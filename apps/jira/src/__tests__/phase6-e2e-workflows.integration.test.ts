@@ -185,8 +185,11 @@ describe('Phase 6: End-to-End Workflows & 10 Rovo Action Handlers', () => {
         domain: 'payments',
         reversibility: 'two-way-door',
         blastRadius: 'component',
-        approvers: ['acc-bob'],
-        approverProfiles: [{ accountId: 'acc-bob', displayName: 'Bob Reviewer' }],
+        approvers: ['acc-bob', 'acc-carol'],
+        approverProfiles: [
+          { accountId: 'acc-bob', displayName: 'Bob Reviewer' },
+          { accountId: 'acc-carol', displayName: 'Carol Reviewer' },
+        ],
         affectedServices: ['payment-processing-service'],
         affectedPaths: ['services/payment-processing/**'],
         constraints: [
@@ -213,10 +216,17 @@ describe('Phase 6: End-to-End Workflows & 10 Rovo Action Handlers', () => {
       callResolver('approveDecision', { decisionId: proposedRes.decision.id }, 'acc-outsider'),
     ).rejects.toThrow();
 
-    const approvedRes = (await callResolver(
+    // Gate B now genuinely evaluates (no schema rejection), so the derived quorum of 2 applies.
+    const firstVote = (await callResolver(
       'approveDecision',
       { decisionId: proposedRes.decision.id },
       'acc-bob',
+    )) as { ratified: boolean };
+    expect(firstVote.ratified).toBe(false);
+    const approvedRes = (await callResolver(
+      'approveDecision',
+      { decisionId: proposedRes.decision.id },
+      'acc-carol',
     )) as { ratified: boolean; decision: { status: string } };
     expect(approvedRes.ratified).toBe(true);
     expect(approvedRes.decision.status).toBe('Approved');
