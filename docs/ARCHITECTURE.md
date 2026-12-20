@@ -160,7 +160,7 @@ Change checks are the exception: they evaluate against **all** decisions so enfo
 | `jira:issuePanel` | Verdict on the ticket |
 | `jira:globalPage` | Decisions, approvals, impact, follow-ups and queries |
 | `rovo:agent` with 10 `action`s | Read-only questions and previews |
-| `trigger` (issue created or updated) | Runs a drift lookup; it does not save a result |
+| `trigger` (issue created or updated) | Wired as a read-only diagnostic lookup over already-synced KVS subjects; performs no `asApp()` Jira fetch and writes nothing to KVS |
 | `scheduledTrigger` (hourly) | Expires elapsed exceptions and audits it |
 | `trigger` (Bitbucket PR created or updated) | Posts or updates an advisory comment |
 | `bitbucket:mergeCheck` | Reports the verdict and always passes |
@@ -171,17 +171,24 @@ Forge storage is not shared between the Jira and Bitbucket apps. The Jira app th
 
 The snapshot is not synchronised automatically, so export it again after decisions change.
 
-## 11. Testing
+## 11. Security & Rovo Runtime Guarantees
+
+- **Minimum scopes:** Jira app requests `read:jira-work`, `read:jira-user`, and `storage:app` (unused `write:jira-work` and `unsafe-eval` removed; icon bundled locally as `resource:icons;archon-deciso-icon.svg`).
+- **Read-only Rovo actions:** All 10 declared `action` handlers have `actionVerb: GET`. `askTicket` evaluates Gate A without writing to KVS; `askWhatIf` accepts optional `action` (`remove`, `modify`, `introduce`).
+- **Strict quorum & exception bounds:** `proposeDecision` rejects proposals when eligible non-owner/non-proposer approvers cannot satisfy the derived minimum quorum (never clamps quorum down). `extendException` enforces integer durations of 1–365 days. `resetDemoSandbox` requires an authenticated Jira `accountId`.
+- **Jira JQL sync safety:** Project keys are quoted for JQL reserved-word safety, empty workspaces skip `/search/jql`, free-text filters are sanitized to bounded queries, and HTTP 400 responses surface Jira JSON `errorMessages` without falling back to sample data.
+
+## 12. Testing
 
 | Workspace | Tests |
 |---|---|
 | `packages/engine` | 176 |
-| `apps/jira` | 117 |
+| `apps/jira` | 133 |
 | `apps/bitbucket` | 6 |
 
-Run `npm test`. Automated tests do not replace checks on a live Atlassian site.
+Run `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`. Automated tests do not replace checks on a live Atlassian site.
 
-## 12. Next steps
+## 13. Next steps
 
 - Filter stored results by the viewer's Jira project and issue permissions (visibility today is per decision and by account ID).
 - Add an administrator-managed approver list and role checks on the remaining open resolvers (ticket evaluation, context sync, what-if).

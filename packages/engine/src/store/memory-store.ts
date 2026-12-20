@@ -2197,6 +2197,14 @@ export class GovernanceEngineStore {
    * Extend exception via resolver
    */
   public async extendException(exceptionId: string, extensionDays: number, actorId: string): Promise<void> {
+    if (
+      typeof extensionDays !== 'number' ||
+      !Number.isInteger(extensionDays) ||
+      extensionDays < 1 ||
+      extensionDays > 365
+    ) {
+      throw new Error('Exception extension duration must be an integer between 1 and 365 days.');
+    }
     const nowIso = new Date().toISOString();
     const exception = this.exceptions.find(e => e.id === exceptionId);
     if (!exception) throw new Error(`Exception ${exceptionId} not found`);
@@ -2313,6 +2321,17 @@ export class GovernanceEngineStore {
       );
     }
 
+    const baselineDerived = deriveRequiredTierAndQuorum({
+      reversibility: params.reversibility,
+      blastRadius: params.blastRadius,
+    });
+    const requestedOrMinQuorum = Math.max(1, params.quorum ?? 1, baselineDerived.minQuorum);
+    if (eligibleApprovers.length < requestedOrMinQuorum) {
+      throw new Error(
+        `Insufficient eligible approvers: decision requires a minimum quorum of ${requestedOrMinQuorum} distinct approver(s) other than the owner and proposer, but only ${eligibleApprovers.length} provided.`,
+      );
+    }
+
     // Register human principals using real Jira display names when provided
     this.registerHumanPrincipal(cleanOwner, params.ownerDisplayName ?? cleanOwner);
     if (proposer !== cleanOwner) {
@@ -2381,10 +2400,7 @@ export class GovernanceEngineStore {
       };
     });
 
-    const requestedQuorum = Math.max(
-      1,
-      Math.min(params.quorum ?? 1, eligibleApprovers.length),
-    );
+    const requestedQuorum = requestedOrMinQuorum;
 
     const proposal: DecisionRecord = {
       id: decisionId,
@@ -2442,21 +2458,25 @@ export class GovernanceEngineStore {
       },
     };
 
-    const submitted = this.submitDecisionProposalGateB(proposal, proposer, nowIso).decision;
-    // Clamp quorum back to eligibleApprovers count so Gate B escalation never deadlocks quorum above available approvers
-    const clampedQuorum = Math.max(
-      1,
-      Math.min(submitted.review.quorum, eligibleApprovers.length),
-    );
-    if (clampedQuorum !== submitted.review.quorum) {
-      const updated: DecisionRecord = {
-        ...submitted,
-        review: { ...submitted.review, quorum: clampedQuorum },
-      };
-      this.decisions.set(updated.id, updated);
-      return updated;
+    const preflightGateB = evaluateGateB({
+      proposal,
+      existingDecisions: this.listDecisions(),
+      graph: this.graph,
+      principals: this.listPrincipals(),
+      evaluationDate: nowIso.slice(0, 10),
+    });
+    const fullDerived = deriveRequiredTierAndQuorum({
+      reversibility: params.reversibility,
+      blastRadius: params.blastRadius,
+      gateBEscalated: preflightGateB.escalate,
+    });
+    const finalRequiredQuorum = Math.max(requestedQuorum, fullDerived.minQuorum);
+    if (eligibleApprovers.length < finalRequiredQuorum) {
+      throw new Error(
+        `Insufficient eligible approvers: Gate B escalation requires a minimum quorum of ${finalRequiredQuorum} distinct approver(s) other than the owner and proposer, but only ${eligibleApprovers.length} provided.`,
+      );
     }
-    return submitted;
+    return this.submitDecisionProposalGateB(proposal, proposer, nowIso).decision;
   }
 
   /**

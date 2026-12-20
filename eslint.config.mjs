@@ -6,11 +6,13 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/node_modules/**',
+      '**/static/**',
       'spikes/**',
       '**/out/**',
       '**/__tests__/**',
       '**/*.test.ts',
       '**/*.test.tsx',
+      '**/*.d.ts',
       'apps/jira/src/__tests__/**',
     ],
   },

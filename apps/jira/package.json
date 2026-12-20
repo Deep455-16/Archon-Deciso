@@ -11,7 +11,7 @@
     "build:ui": "vite build --mode issue-panel && vite build --mode global-page",
     "dev": "vite build --config vite.config.ts --watch",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
-    "lint": "eslint src --ext .ts,.tsx",
+    "lint": "eslint src",
     "test": "vitest run",
     "test:watch": "vitest",
     "forge:lint": "forge lint",

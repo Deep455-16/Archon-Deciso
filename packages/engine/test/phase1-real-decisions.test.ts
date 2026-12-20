@@ -157,7 +157,7 @@ describe('Phase 1: Real Decision Governance, Authorization, Gate A & Exceptions'
       blastRadius: 'team',
       owner,
       proposedBy: actualProposer,
-      approvers: [owner, actualProposer, reviewer1],
+      approvers: [owner, actualProposer, reviewer1, reviewer2],
       affectedServices: ['billing-service'],
       affectedPaths: [],
       affects: [],

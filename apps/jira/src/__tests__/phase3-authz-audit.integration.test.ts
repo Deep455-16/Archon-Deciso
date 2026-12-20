@@ -91,7 +91,7 @@ vi.mock('@forge/api', () => ({
 }));
 
 import { handler } from '../resolvers/index';
-import { askDecision, askSearch, askTicket } from '../rovo/actions';
+import { askDecision, askSearch, askTicket, askWhatIf } from '../rovo/actions';
 
 async function callResolver(
   functionKey: string,
@@ -153,6 +153,7 @@ describe('Phase 3 Pre-Hackathon Authorization & Privilege-Escalation Audit', () 
       ['runInvestigationTurn', { query: 'payments' }],
       ['syncJiraWorkspaceContext', {}],
       ['searchJiraUsers', { query: 'bob' }],
+      ['resetDemoSandbox', {}],
     ];
 
     const forgedContext = { accountId: 'acc-reviewer-1' };
@@ -355,41 +356,65 @@ describe('Phase 3 Pre-Hackathon Authorization & Privilege-Escalation Audit', () 
     }
   });
 
-  it('[AUDIT FINDING SEC-HIGH-01] documents quorum clamping from 2 down to 1 on one-way-door org decisions', async () => {
-    const proposed = (await callResolver(
+  it('[REGRESSION SEC-HIGH-01] rejects one-way-door, cross-team, and org proposals when eligible approvers cannot satisfy minimum quorum of 2', async () => {
+    for (const cfg of [
+      { reversibility: 'one-way-door', blastRadius: 'team' },
+      { reversibility: 'two-way-door', blastRadius: 'cross-team' },
+      { reversibility: 'two-way-door', blastRadius: 'org' },
+    ]) {
+      await expect(
+        callResolver(
+          'proposeDecision',
+          {
+            ...baseDecisionPayload,
+            ...cfg,
+            approvers: ['acc-reviewer-1'],
+            approverProfiles: [{ accountId: 'acc-reviewer-1', displayName: 'Bob Reviewer' }],
+          },
+          'acc-proposer',
+        ),
+        `${cfg.reversibility}/${cfg.blastRadius}`,
+      ).rejects.toThrow(/minimum quorum of 2/i);
+    }
+
+    // Confirm no decision was persisted in KVS when proposals were rejected
+    const list = (await callResolver('getDecisions', {}, 'acc-reviewer-1')) as unknown[];
+    expect(list).toEqual([]);
+
+    // Confirm Gate B rejects cleanly with 0 partial writes when 2 eligible approvers are supplied and both must sign off
+    const valid = (await callResolver(
       'proposeDecision',
       {
         ...baseDecisionPayload,
         reversibility: 'one-way-door',
         blastRadius: 'org',
-        approvers: ['acc-reviewer-1'],
-        approverProfiles: [{ accountId: 'acc-reviewer-1', displayName: 'Bob Reviewer' }],
+        approvers: ['acc-reviewer-1', 'acc-reviewer-2'],
+        approverProfiles: [
+          { accountId: 'acc-reviewer-1', displayName: 'Bob Reviewer' },
+          { accountId: 'acc-reviewer-2', displayName: 'Carol Security' },
+        ],
       },
       'acc-proposer',
     )) as { decision: { id: string; review: { tier: string; quorum: number } } };
+    expect(valid.decision.review.tier).toBe('arb');
+    expect(valid.decision.review.quorum).toBe(2);
 
-    // Current behavior: silently clamped from minQuorum=2 down to eligibleApprovers.length=1
-    expect(proposed.decision.review.tier).toBe('arb');
-    expect(proposed.decision.review.quorum).toBe(1);
+    const vote1 = (await callResolver('approveDecision', { decisionId: valid.decision.id }, 'acc-reviewer-1')) as {
+      ratified: boolean;
+      decision: { status: string };
+    };
+    expect(vote1.ratified).toBe(false);
+    expect(vote1.decision.status).toBe('In Review');
 
-    const detail = (await callResolver(
-      'getDecisionDetail',
-      { decisionId: proposed.decision.id },
-      'acc-reviewer-1',
-    )) as { versions: Array<{ snapshot: { review: { quorum: number } } }> };
-    // Version snapshot still records quorum=2 before the post-submit clamp
-    expect(detail.versions[0]?.snapshot.review.quorum).toBe(2);
-
-    const approved = (await callResolver(
-      'approveDecision',
-      { decisionId: proposed.decision.id },
-      'acc-reviewer-1',
-    )) as { ratified: boolean; decision: { status: string } };
-    expect(approved.ratified).toBe(true);
-    expect(approved.decision.status).toBe('Approved');
+    const vote2 = (await callResolver('approveDecision', { decisionId: valid.decision.id }, 'acc-reviewer-2')) as {
+      ratified: boolean;
+      decision: { status: string };
+    };
+    expect(vote2.ratified).toBe(true);
+    expect(vote2.decision.status).toBe('Approved');
   });
 
-  it('[AUDIT FINDING SEC-MED-02] documents missing bounds validation in extendException (allows >365 and negative days)', async () => {
+  it('[REGRESSION SEC-MED-02] enforces integer extensionDays bounds of 1..365 in extendException', async () => {
     const proposed = (await callResolver(
       'proposeDecision',
       baseDecisionPayload,
@@ -414,35 +439,66 @@ describe('Phase 3 Pre-Hackathon Authorization & Privilege-Escalation Audit', () 
     )) as { exception: { expiresAt: string } };
     const baseMs = Date.parse(activated.exception.expiresAt);
 
-    // Current behavior: accepts 5000 days (far exceeding the 1-365 day request cap)
+    for (const badDays of [5000, 366, 0, -30, 2.5, Number.NaN]) {
+      await expect(
+        callResolver('extendException', { exceptionId: exc.id, extensionDays: badDays }, 'acc-reviewer-1'),
+        `extensionDays=${String(badDays)}`,
+      ).rejects.toThrow(/integer between 1 and 365 days/i);
+    }
+
     await expect(
-      callResolver('extendException', { exceptionId: exc.id, extensionDays: 5000 }, 'acc-reviewer-1'),
+      callResolver('extendException', { exceptionId: exc.id, extensionDays: 14 }, 'acc-reviewer-1'),
     ).resolves.toMatchObject({ success: true });
 
-    const afterHugeExtend = (await callResolver('getExceptions', {}, 'acc-reviewer-1')) as Array<{
+    const afterExtend = (await callResolver('getExceptions', {}, 'acc-reviewer-1')) as Array<{
       id: string;
       expiresAt: string;
     }>;
-    const hugeMs = Date.parse(afterHugeExtend.find((e) => e.id === exc.id)?.expiresAt ?? '');
-    expect(hugeMs - baseMs).toBe(5000 * 24 * 60 * 60 * 1000);
-
-    // Current behavior: accepts negative days without throwing
-    await expect(
-      callResolver('extendException', { exceptionId: exc.id, extensionDays: -30 }, 'acc-reviewer-1'),
-    ).resolves.toMatchObject({ success: true });
+    const newMs = Date.parse(afterExtend.find((e) => e.id === exc.id)?.expiresAt ?? '');
+    expect(newMs - baseMs).toBe(14 * 24 * 60 * 60 * 1000);
   });
 
-  it('[AUDIT FINDING SEC-MED-04] documents unauthenticated resetDemoSandbox and KVS write inside GET Rovo askTicket', async () => {
-    // Current behavior: resetDemoSandbox does not call requireActorId(req)
-    await expect(callResolver('resetDemoSandbox', {}, undefined)).resolves.toEqual({
+  it('[REGRESSION SEC-MED-04 + P2] enforces requireActorId on resetDemoSandbox, keeps askTicket read-only, and validates askWhatIf action', async () => {
+    await expect(callResolver('resetDemoSandbox', {}, undefined)).rejects.toThrow(/Unauthorized/i);
+    await expect(callResolver('resetDemoSandbox', {}, 'acc-reviewer-1')).resolves.toEqual({
       reset: true,
       mode: 'demo',
     });
 
-    // Current behavior: askTicket (declared actionVerb: GET in manifest.yml) increments org:head revision in KVS
+    const proposed = (await callResolver(
+      'proposeDecision',
+      { ...baseDecisionPayload, visibleTo: ['acc-requester'] },
+      'acc-proposer',
+    )) as { decision: { id: string } };
+    await callResolver('approveDecision', { decisionId: proposed.decision.id }, 'acc-reviewer-1');
+
+    // askTicket (declared actionVerb: GET in manifest.yml) must perform zero KVS writes
     const revBefore = (kvsState.map.get('org:head') as { rev?: number } | undefined)?.rev ?? 0;
-    await askTicket({ issueKey: 'ENGS-900' }, { principal: { accountId: 'acc-reviewer-1' } });
+    const ticketRes = await askTicket({ issueKey: 'ENGS-900' }, { principal: { accountId: 'acc-stranger' } });
     const revAfter = (kvsState.map.get('org:head') as { rev?: number } | undefined)?.rev ?? 0;
-    expect(revAfter).toBe(revBefore + 1);
+    expect(revAfter).toBe(revBefore);
+    expect(ticketRes.findings.some((f) => f.decisionId === 'RESTRICTED')).toBe(true);
+
+    // evaluateIssueGateA redacts restricted decisions even when caller principal is missing (viewer=null)
+    const anonGateA = (await callResolver(
+      'evaluateIssueGateA',
+      { issueKey: 'ENGS-900' },
+      undefined,
+    )) as { classifications: Array<{ decisionId: string }> };
+    expect(anonGateA.classifications.some((c) => c.decisionId === 'RESTRICTED')).toBe(true);
+    expect(JSON.stringify(anonGateA).toLowerCase()).not.toContain('kafkaesque');
+
+    // askWhatIf supports optional action ('remove' | 'modify' | 'introduce') and rejects invalid values
+    const modifyRes = await askWhatIf(
+      { decisionId: proposed.decision.id, action: 'modify', summary: 'Allow kafkaesque-broker in staging' },
+      { principal: { accountId: 'acc-reviewer-1' } },
+    );
+    expect(modifyRes.operation).toBe('modify');
+    await expect(
+      askWhatIf(
+        { decisionId: proposed.decision.id, action: 'destroy', summary: 'invalid' },
+        { principal: { accountId: 'acc-reviewer-1' } },
+      ),
+    ).rejects.toThrow(/Invalid what-if action/i);
   });
 });

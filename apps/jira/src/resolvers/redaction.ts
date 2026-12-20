@@ -63,6 +63,9 @@ export function redactForViewer<T extends Record<string, unknown>>(
   const evaluation = (copy['evaluation'] ?? copy) as Record<string, unknown>;
   const target = copy['evaluation'] ? { ...evaluation } : copy;
   const cls = target['classifications'];
+  const hadHiddenFinding =
+    Array.isArray(cls) &&
+    cls.some((c: Record<string, unknown>) => hidden.has(String(c['decisionId'])));
   if (Array.isArray(cls)) {
     target['classifications'] = cls.map((c: Record<string, unknown>) =>
       hidden.has(String(c['decisionId']))
@@ -85,6 +88,20 @@ export function redactForViewer<T extends Record<string, unknown>>(
   }
   for (const key of ['groundedExplanation', 'markdownReport'] as const) {
     if (key in target && mentions(target[key])) target[key] = RESTRICTED_NOTICE;
+  }
+  if (hadHiddenFinding && Array.isArray(target['routedApprovers'])) {
+    const visibleApprovers = new Set<string>();
+    for (const c of cls as Array<Record<string, unknown>>) {
+      const decId = String(c['decisionId']);
+      if (hidden.has(decId)) continue;
+      if (c['verdict'] !== 'CONFIRMED_VIOLATION' && c['verdict'] !== 'POTENTIAL_CONFLICT') continue;
+      if (c['activeExceptionId']) continue;
+      const d = store.getDecision(decId);
+      if (d) for (const a of d.approvers) visibleApprovers.add(a);
+    }
+    target['routedApprovers'] = (target['routedApprovers'] as unknown[]).filter(
+      (a): a is string => typeof a === 'string' && visibleApprovers.has(a),
+    );
   }
   for (const key of ['routedApprovers', 'issueExceptions', 'advisoryMergeCheck'] as const) {
     if (key in target && mentions(target[key])) target[key] = Array.isArray(target[key]) ? [] : null;

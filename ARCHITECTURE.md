@@ -133,7 +133,16 @@ stateDiagram-v2
 - Any state except `Archived` can move to `Archived`.
 - Unresolved objections and unmet quorum block ratification.
 - Exceptions move from `pending` to `active` or `rejected`, and later to `expired` or `revoked`.
-- Gate A ignores an exception once its expiry time passes. The engine has an expiry sweep, but no scheduled Forge module calls it yet.
+- Gate A ignores an exception once its expiry time passes. In addition, an hourly Forge `scheduledTrigger` (`exceptionExpirySweep`) marks elapsed exceptions `expired`, writes an `exception.expired` audit entry and re-evaluates the affected ticket. It writes nothing when nothing is due.
+
+### Decision visibility
+
+A decision may carry `visibleTo` (account IDs). Empty means the whole Jira site. Owner, proposer, approvers, members of approver teams and active site admins can always see it.
+
+Every read goes through one choke point, `readViewerStore(mode, viewerId)`: it loads the full snapshot and removes each restricted decision the viewer cannot see, together with its versions, graph node and edges, exceptions, Gate B result and any stored evaluation or audit entry that mentions it. Resolvers and Rovo actions only ever receive that filtered store, so a new read path cannot forget to filter. A missing or unverified viewer gets unrestricted decisions only.
+
+Change checks are the exception: they evaluate against **all** decisions so enforcement does not depend on who asks, and `redactForViewer` then replaces anything about a hidden decision with a generic notice. Saved investigations are private to their creator.
+
 
 ## 8. Persistence
 
@@ -151,7 +160,8 @@ stateDiagram-v2
 | `jira:issuePanel` | Verdict on the ticket |
 | `jira:globalPage` | Decisions, approvals, impact, follow-ups and queries |
 | `rovo:agent` with 10 `action`s | Read-only questions and previews |
-| `trigger` (issue created or updated) | Runs a drift lookup; it does not save a result |
+| `trigger` (issue created or updated) | Wired as a read-only diagnostic lookup over already-synced KVS subjects; performs no `asApp()` Jira fetch and writes nothing to KVS |
+| `scheduledTrigger` (hourly) | Expires elapsed exceptions and audits it |
 | `trigger` (Bitbucket PR created or updated) | Posts or updates an advisory comment |
 | `bitbucket:mergeCheck` | Reports the verdict and always passes |
 
@@ -161,19 +171,26 @@ Forge storage is not shared between the Jira and Bitbucket apps. The Jira app th
 
 The snapshot is not synchronised automatically, so export it again after decisions change.
 
-## 11. Testing
+## 11. Security & Rovo Runtime Guarantees
+
+- **Minimum scopes:** Jira app requests `read:jira-work`, `read:jira-user`, and `storage:app` (unused `write:jira-work` and `unsafe-eval` removed; icon bundled locally as `resource:icons;archon-deciso-icon.svg`).
+- **Read-only Rovo actions:** All 10 declared `action` handlers have `actionVerb: GET`. `askTicket` evaluates Gate A without writing to KVS; `askWhatIf` accepts optional `action` (`remove`, `modify`, `introduce`).
+- **Strict quorum & exception bounds:** `proposeDecision` rejects proposals when eligible non-owner/non-proposer approvers cannot satisfy the derived minimum quorum (never clamps quorum down). `extendException` enforces integer durations of 1–365 days. `resetDemoSandbox` requires an authenticated Jira `accountId`.
+- **Jira JQL sync safety:** Project keys are quoted for JQL reserved-word safety, empty workspaces skip `/search/jql`, free-text filters are sanitized to bounded queries, and HTTP 400 responses surface Jira JSON `errorMessages` without falling back to sample data.
+
+## 12. Testing
 
 | Workspace | Tests |
 |---|---|
-| `packages/engine` | 166 |
-| `apps/jira` | 107 |
+| `packages/engine` | 176 |
+| `apps/jira` | 133 |
 | `apps/bitbucket` | 6 |
 
-Run `npm test`. Automated tests do not replace checks on a live Atlassian site.
+Run `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`. Automated tests do not replace checks on a live Atlassian site.
 
-## 12. Next steps
+## 13. Next steps
 
-- Take the requester identity from the Forge context in every exception path.
-- Filter stored results by the viewer's Jira permissions.
-- Schedule the exception expiry sweep.
+- Filter stored results by the viewer's Jira project and issue permissions (visibility today is per decision and by account ID).
+- Add an administrator-managed approver list and role checks on the remaining open resolvers (ticket evaluation, context sync, what-if).
+- Automated end-to-end tests against a live Atlassian site.
 - Store records individually instead of as one snapshot.

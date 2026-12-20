@@ -127,8 +127,11 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
     domain: 'payments',
     reversibility: 'one-way-door',
     blastRadius: 'cross-team',
-    approvers: ['acc-reviewer-1'],
-    approverProfiles: [{ accountId: 'acc-reviewer-1', displayName: 'Bob Reviewer' }],
+    approvers: ['acc-reviewer-1', 'acc-reviewer-2'],
+    approverProfiles: [
+      { accountId: 'acc-reviewer-1', displayName: 'Bob Reviewer' },
+      { accountId: 'acc-reviewer-2', displayName: 'Carol Security' },
+    ],
     affectedServices: ['payment-processing-service'],
     affectedPaths: ['services/payment/**'],
     constraints: [
@@ -162,10 +165,11 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
       'proposeDecision',
       {
         ...baseDecisionPayload,
-        approvers: ['acc-proposer', 'acc-reviewer-1'],
+        approvers: ['acc-proposer', 'acc-reviewer-1', 'acc-reviewer-2'],
         approverProfiles: [
           { accountId: 'acc-proposer', displayName: 'Alice Proposer' },
           { accountId: 'acc-reviewer-1', displayName: 'Bob Reviewer' },
+          { accountId: 'acc-reviewer-2', displayName: 'Carol Security' },
         ],
       },
       'acc-proposer',
@@ -206,11 +210,19 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
     )) as { decision: { id: string } };
     const decisionId = proposed.decision.id;
 
-    // Registered approver activates decision
-    const approved = (await callResolver(
+    // Registered approvers satisfy quorum=2 and activate decision
+    const vote1 = (await callResolver(
       'approveDecision',
       { decisionId },
       'acc-reviewer-1',
+    )) as { ratified: boolean; decision: { status: string; approvers: string[] } };
+    expect(vote1.ratified).toBe(false);
+    expect(vote1.decision.status).toBe('In Review');
+
+    const approved = (await callResolver(
+      'approveDecision',
+      { decisionId },
+      'acc-reviewer-2',
     )) as { ratified: boolean; decision: { status: string; approvers: string[] } };
     expect(approved.ratified).toBe(true);
     expect(approved.decision.status).toBe('Approved');
@@ -225,7 +237,7 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
       ledgerEntries: Array<{ action: string; actor: string }>;
     };
     expect(detail.decision.status).toBe('Approved');
-    expect(detail.decision.approvers).toEqual(['acc-reviewer-1']);
+    expect(detail.decision.approvers).toEqual(['acc-reviewer-1', 'acc-reviewer-2']);
     expect(detail.decision.isSample).toBe(false);
     expect(detail.ledgerEntries.some((e) => e.action === 'decision.ratified')).toBe(true);
 
@@ -260,6 +272,7 @@ describe('Phase 1 Backend Governance Integration (Real @forge/resolver + Statefu
     )) as { decision: { id: string } };
     const decisionId = proposed.decision.id;
     await callResolver('approveDecision', { decisionId }, 'acc-reviewer-1');
+    await callResolver('approveDecision', { decisionId }, 'acc-reviewer-2');
 
     // Requester tries to pass a spoofed requestedBy in payload -> backend must ignore it
     const requested = (await callResolver(

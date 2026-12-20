@@ -1,4 +1,5 @@
 import {
+  evaluateGateA,
   evaluateGateB,
   hiddenDecisionIds,
   evaluatePullRequestChange,
@@ -7,7 +8,7 @@ import {
   type DecisionConstraint,
   type DecisionRecord,
 } from '@decision-intelligence/engine';
-import { fetchIssue, mutateStore, readViewerStore } from '../resolvers/jira-store';
+import { fetchIssue, readStore, readViewerStore } from '../resolvers/jira-store';
 import { RESTRICTED_NOTICE } from '../resolvers/redaction';
 
 /**
@@ -76,45 +77,60 @@ export async function askTicket(p: { issueKey?: string }, ctx?: unknown) {
   };
 
   const viewer = rovoViewerId(ctx);
-  return mutateStore((store) => {
-    const result = store.evaluateChangeGateA(subject, 'system:rovo', new Date().toISOString());
-    // Checked against EVERY decision, but shown redacted: a restricted decision the asker cannot
-    // see surfaces only as a generic notice with its verdict.
-    const hidden = hiddenDecisionIds(store.listDecisions(), viewer, store.listPrincipals());
-    const mentionsHidden = (v: unknown) => {
-      const json = JSON.stringify(v) ?? '';
-      for (const id of hidden) if (json.includes(id)) return true;
-      return false;
-    };
-    return {
-      issueKey,
-      source: 'live-jira' as const,
-      verdict: result.effectiveVerdict,
-      rawVerdict: result.overallVerdict,
-      confidence: result.confidence,
-      findings: result.findings.map((f) =>
-        hidden.has(f.decisionId)
-          ? {
-              verdict: f.verdict,
-              confidence: f.confidence,
-              decisionId: 'RESTRICTED',
-              explanation: RESTRICTED_NOTICE,
-            }
-          : f,
-      ),
-      groundedExplanation: mentionsHidden(result.groundedExplanation)
-        ? RESTRICTED_NOTICE
-        : result.groundedExplanation,
-    };
+  // Read-only evaluation: actionVerb is GET in manifest.yml, so askTicket must never write to KVS.
+  const store = await readStore('connected');
+  const snap = store.exportSnapshot();
+  const result = evaluateGateA({
+    subject,
+    decisions: store.listDecisions(),
+    graph: store.getGraph(),
+    exceptions: store.listExceptions(),
+    overrides: snap.overrides,
+    nowIso: new Date().toISOString(),
   });
+  // Checked against EVERY decision, but shown redacted: a restricted decision the asker cannot
+  // see surfaces only as a generic notice with its verdict.
+  const hidden = hiddenDecisionIds(store.listDecisions(), viewer, store.listPrincipals());
+  const mentionsHidden = (v: unknown) => {
+    const json = JSON.stringify(v) ?? '';
+    for (const id of hidden) if (json.includes(id)) return true;
+    return false;
+  };
+  return {
+    issueKey,
+    source: 'live-jira' as const,
+    verdict: result.effectiveVerdict,
+    rawVerdict: result.overallVerdict,
+    confidence: result.confidence,
+    findings: result.findings.map((f) =>
+      hidden.has(f.decisionId)
+        ? {
+            verdict: f.verdict,
+            confidence: f.confidence,
+            decisionId: 'RESTRICTED',
+            explanation: RESTRICTED_NOTICE,
+          }
+        : f,
+    ),
+    groundedExplanation: mentionsHidden(result.groundedExplanation)
+      ? RESTRICTED_NOTICE
+      : result.groundedExplanation,
+  };
 }
 
-export async function askWhatIf(p: { decisionId?: string; summary?: string }, ctx?: unknown) {
+export async function askWhatIf(
+  p: { decisionId?: string; action?: string; summary?: string },
+  ctx?: unknown,
+) {
   const decisionId = (p.decisionId ?? '').trim().toUpperCase();
+  const rawAction = (p.action ?? 'remove').trim().toLowerCase();
+  if (rawAction !== 'remove' && rawAction !== 'modify' && rawAction !== 'introduce') {
+    throw new Error('Invalid what-if action: expected "remove", "modify", or "introduce".');
+  }
   const store = await readActionStore(ctx);
   return store.simulateWhatIf({
     decisionId,
-    action: 'remove',
+    action: rawAction,
     summary: p.summary?.trim() || 'Asked in Rovo',
   });
 }

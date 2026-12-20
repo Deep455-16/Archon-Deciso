@@ -538,6 +538,108 @@ interface JiraResponseLike {
   text?: () => Promise<string>;
 }
 
+async function extractJiraErrorDetail(res: JiraResponseLike): Promise<string> {
+  try {
+    const raw = (await res.json()) as {
+      readonly errorMessages?: readonly unknown[];
+      readonly errors?: Readonly<Record<string, unknown>>;
+    };
+    const parts: string[] = [];
+    if (Array.isArray(raw?.errorMessages)) {
+      for (const msg of raw.errorMessages) {
+        if (typeof msg === 'string' && msg.trim()) {
+          parts.push(msg.trim());
+        }
+      }
+    }
+    if (raw?.errors && typeof raw.errors === 'object') {
+      for (const [k, v] of Object.entries(raw.errors)) {
+        if (typeof v === 'string' && v.trim()) {
+          parts.push(`${k}: ${v.trim()}`);
+        }
+      }
+    }
+    return parts.join('; ').replace(/\s+/g, ' ').slice(0, 280);
+  } catch {
+    try {
+      const txt = await res.text?.();
+      return (txt ?? '').replace(/\s+/g, ' ').trim().slice(0, 280);
+    } catch {
+      return '';
+    }
+  }
+}
+
+export function quoteJqlValue(raw: string): string {
+  const escaped = raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+export function ensureBoundedJql(
+  rawJql: string,
+  fallbackProjectKeys: readonly string[] = [],
+): string {
+  const trimmed = rawJql.trim();
+  const cleanProjects = fallbackProjectKeys
+    .map((k) => k.trim().toUpperCase())
+    .filter((k) => /^[A-Z][A-Z0-9_]*$/.test(k));
+  const defaultFilter =
+    cleanProjects.length > 0
+      ? `project in (${cleanProjects.map(quoteJqlValue).join(', ')})`
+      : 'updated >= -365d';
+
+  if (!trimmed) {
+    return `${defaultFilter} ORDER BY updated DESC`;
+  }
+  if (/^\s*order\s+by\b/i.test(trimmed)) {
+    return `${defaultFilter} ${trimmed}`;
+  }
+  return trimmed;
+}
+
+export function sanitizeUserJqlFilter(
+  rawInput: string,
+  knownProjectKeys: readonly string[] = [],
+): string {
+  const trimmed = rawInput.trim();
+  const cleanProjects = knownProjectKeys
+    .map((k) => k.trim().toUpperCase())
+    .filter((k) => /^[A-Z][A-Z0-9_]*$/.test(k));
+
+  if (!trimmed) {
+    return ensureBoundedJql('', cleanProjects);
+  }
+  // Bare Jira issue key (e.g. ENGS-30)
+  if (/^[A-Z][A-Z0-9_]{0,15}-\d+$/i.test(trimmed)) {
+    return `key = ${quoteJqlValue(trimmed.toUpperCase())}`;
+  }
+  // Bare project key (matches known project or 2–10 alphanumeric uppercase key, excluding bare ORDER)
+  const upper = trimmed.toUpperCase();
+  const matchesKnown = cleanProjects.includes(upper);
+  if (
+    upper !== 'ORDER' &&
+    (matchesKnown ||
+      (/^[A-Z][A-Z0-9_]{1,9}$/.test(trimmed) &&
+        !['AND', 'OR', 'NOT', 'NULL', 'EMPTY', 'TRUE', 'FALSE'].includes(upper)))
+  ) {
+    return `project = ${quoteJqlValue(upper)} ORDER BY updated DESC`;
+  }
+  // Existing JQL expression
+  if (
+    /(?:=|!=|~|!~|>=|<=|>|<|\bin\s*\(|\bis\s+(?:not\s+)?empty\b|\border\s+by\b|\band\b|\bor\b)/i.test(
+      trimmed,
+    )
+  ) {
+    return ensureBoundedJql(trimmed, cleanProjects);
+  }
+  // Plain free-text keyword search
+  const scopePrefix =
+    cleanProjects.length > 0
+      ? `project in (${cleanProjects.map(quoteJqlValue).join(', ')}) AND `
+      : '';
+  return `${scopePrefix}text ~ ${quoteJqlValue(trimmed)} ORDER BY updated DESC`;
+}
+
 async function requestJiraWithRetry(
   exec: () => Promise<JiraResponseLike>,
   operation: string,
@@ -567,7 +669,12 @@ async function requestJiraWithRetry(
             : res.status === 429
               ? 'Jira API rate limit exceeded'
               : `Jira API returned HTTP ${res.status}`;
-      throw new JiraIntegrationError(`${label} during ${operation}.`, res.status, operation);
+      const detail = await extractJiraErrorDetail(res);
+      throw new JiraIntegrationError(
+        `${label} during ${operation}${detail ? `: ${detail}` : '.'}`,
+        res.status,
+        operation,
+      );
     } catch (err) {
       if (err instanceof JiraIntegrationError) {
         throw err;
@@ -774,9 +881,10 @@ export async function fetchProjectComponents(projectKey: string): Promise<JiraCo
 }
 
 export async function searchConnectedJiraIssues(
-  jql = 'ORDER BY updated DESC',
+  jql = 'updated >= -365d ORDER BY updated DESC',
   maxResults = 25,
 ): Promise<JiraIssueDetails[]> {
+  const safeJql = ensureBoundedJql(jql);
   let res: JiraResponseLike;
   try {
     res = await requestJiraWithRetry(
@@ -784,7 +892,7 @@ export async function searchConnectedJiraIssues(
         api
           .asUser()
           .requestJira(
-            route`/rest/api/3/search/jql?jql=${jql}&maxResults=${maxResults}&fields=summary,description,issuetype,status,assignee,labels,components,project,issuelinks,created,updated`,
+            route`/rest/api/3/search/jql?jql=${safeJql}&maxResults=${maxResults}&fields=summary,description,issuetype,status,assignee,labels,components,project,issuelinks,created,updated`,
           ),
       'searchConnectedJiraIssues(/search/jql)',
     );
@@ -795,7 +903,7 @@ export async function searchConnectedJiraIssues(
           api
             .asUser()
             .requestJira(
-              route`/rest/api/3/search?jql=${jql}&maxResults=${maxResults}&fields=summary,description,issuetype,status,assignee,labels,components,project,issuelinks,created,updated`,
+              route`/rest/api/3/search?jql=${safeJql}&maxResults=${maxResults}&fields=summary,description,issuetype,status,assignee,labels,components,project,issuelinks,created,updated`,
             ),
         'searchConnectedJiraIssues(/search)',
       );

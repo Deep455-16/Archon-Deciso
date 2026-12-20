@@ -14,7 +14,7 @@ Engineering decision intelligence for Jira, built on Atlassian Forge for **Codeg
 <img alt="Rovo" src="https://img.shields.io/badge/Rovo_Agent-6554C0?style=for-the-badge">
 <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
 <img alt="React" src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB">
-<img alt="Tests" src="https://img.shields.io/badge/tests-299_passing-2EA44F?style=for-the-badge">
+<img alt="Tests" src="https://img.shields.io/badge/tests-315_passing-2EA44F?style=for-the-badge">
 
 [Problem](#-the-problem) • [Idea](#-the-idea) • [Features](#-features) • [How it works](#-how-it-works) • [Inside the engine](#-inside-the-engine) • [Governance](#%EF%B8%8F-governance-model) • [Quick start](#-quick-start) • [Status](#-status)
 
@@ -207,6 +207,30 @@ Only **Approved** decisions are enforced. Any state can end in an archive.
 | **What-if** | Re-evaluates open work against a hypothetical change without saving it |
 | **Audit** | Each entry stores the previous entry's SHA-256 hash, so edits are detectable (not prevented) |
 
+## 📸 Product screenshots
+
+Captured from live `development` deployments on Jira Cloud (`one-atlas-sqpm.atlassian.net`) and Bitbucket Cloud (`one-atlas-sqpm/archon-pr-test`). Demo screenshots are labelled `[SAMPLE]`.
+
+| Jira Issue Panel (Gate A) | Decisions Tab (Light, `[SAMPLE]`) |
+|---|---|
+| ![Jira Issue Panel](docs/screenshots/jira-issue-panel.png) | ![Decisions Tab](docs/screenshots/jira-decisions-light.png) |
+
+| Dependency Map & Impact (Dark, `[SAMPLE]`) | Bitbucket PR Advisory Check (Live PR #1) |
+|---|---|
+| ![Dependency Map and Impact](docs/screenshots/jira-impact-dark.png) | ![Bitbucket PR Check](docs/screenshots/bitbucket-pr-check.png) |
+
+## 🎬 Demo video & judge evaluation
+
+- **YouTube demo video:** _Pending final recording/upload by author before Devpost submission (no placeholder URL fabricated)._
+- **Forge distribution / installation link:** _Not yet published to a production Forge distribution link. Both apps are currently deployed in `development` only (`apps/jira`: `54957888-22bd-49c0-aa68-194f7eb8ed9e`, `apps/bitbucket`: `a6e0b6a7-9c0d-46ea-801d-77a056bc288a`). Production deployment and Developer Console sharing link generation await author approval._
+
+### 3-minute judge testing walkthrough
+
+1. **Instant Demo Sandbox (no Jira setup required):** Open **Apps → Archon-Deciso**, click **Try with sample data**, inspect **DEC-002** in **Decisions**, explore the **Impact** dependency map and run a What-If simulation removing `DEC-002`.
+2. **Real Connected Governance:** Return to live data, click **Create decision**, pick real Jira users as owner and required approvers (2 distinct non-owner/non-proposer approvers required for hard-to-undo / cross-team / org-wide rules), then approve from the reviewer accounts under **Approvals**.
+3. **Jira Sync & Issue Panel:** Use **More → Sync Jira projects** to pull accessible projects/components/links into the org graph (with JQL keyword quoting and explicit Jira error diagnostics), then open any issue to view Gate A findings.
+4. **Rovo & Bitbucket Advisory Check:** Click **Ask → Open in Rovo** to query the 10 read-only (`GET`) Rovo actions; use **More → Export for Bitbucket** (`.json` checksummed bundle) to commit `.archon-deciso/governance.json` to a Bitbucket repo for advisory PR comments.
+
 ## 🎬 Try the demo scenario
 
 Clearly marked `[SAMPLE]` decisions live in a separate **Demo Sandbox**, so they never mix with your real data.
@@ -222,7 +246,7 @@ The issue panel and Rovo agent use your real workspace. To try them, first recor
 
 ### Requirements
 
-- [Node.js 24 or later](https://nodejs.org/) and [Git](https://git-scm.com/downloads)
+- [Node.js 22 LTS or 24 LTS](https://nodejs.org/) and [Git](https://git-scm.com/downloads) (Forge Cloud runtime targets `nodejs22.x`)
 - A Jira Cloud site where you are an admin (Rovo features need Rovo enabled)
 - An [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens) for the Forge CLI
 
@@ -238,7 +262,7 @@ No Git? Use **Code → Download ZIP** on GitHub, unzip it and open a terminal in
 ### 2. Install and verify
 
 ```bash
-node --version              # must be v24 or later
+node --version              # v22 or later (Forge runtime: nodejs22.x)
 npm install -g @forge/cli
 npm install
 npm run build
@@ -285,6 +309,7 @@ After later changes, run `npm run build` from the project root, then `forge depl
 ```bash
 npm test          # all workspaces
 npm run typecheck
+npm run lint
 npm run build
 ```
 
@@ -308,7 +333,8 @@ npm run build
 - Visibility follows account IDs you choose, **not** Jira project or issue permissions, so stored ticket results can still show ticket content to someone who cannot open the ticket.
 - A restricted decision is hidden from reads and from the Bitbucket snapshot export (so the pull request check will not enforce it). Someone who runs a change check it governs is told that “a restricted decision applies”.
 - The proposer picks the approvers. There is no administrator-managed approver list yet, and ticket evaluation, context sync and what-if are not role-gated.
-- Automated tests use mocked Atlassian APIs. Live Rovo chat, the Bitbucket check and the hourly expiry job were not covered by automated end-to-end tests, and have not been verified beyond manual checks by the author.
+- The `decisionDriftCheckTrigger` (`avi:jira:created:issue`, `avi:jira:updated:issue`) is wired as a read-only diagnostic lookup over already-synced KVS subjects; it intentionally performs no `asApp()` Jira REST calls and writes nothing to KVS.
+- Automated tests use mocked Atlassian APIs. Live multi-action Rovo chat orchestration, Bitbucket `bitbucket:mergeCheck` (requires workspace Custom merge checks toggle), desktop Safari downloads, the hourly expiry job, and a two-account live approval ceremony are not covered by automated end-to-end tests against a live Atlassian site.
 - It has not been used by a real team yet. Do not rely on the project for real access control or compliance yet. See [SECURITY.md](SECURITY.md).
 
 ## 🛣️ Roadmap
@@ -371,8 +397,8 @@ docs               Architecture, verification and traceability notes
 | Area | State |
 |---|---|
 | Engine | ✅ 176 tests passing |
-| Jira app | ✅ 117 tests passing, running on a development site (native Atlassian Design System UI, 10 Rovo actions, `.json`/`.txt`/`.docx` exports) |
-| Bitbucket PR check | ✅ 6 tests passing (mocked Bitbucket API); registered and deployed to a development repository, checked manually by the author (advisory only) |
+| Jira app | ✅ 133 tests passing, running on a development site (native Atlassian Design System UI, 10 read-only Rovo actions, `.json`/`.txt`/`.docx` exports; remediation branch `fix/pre-hackathon-remediation` not yet redeployed) |
+| Bitbucket PR check | ✅ 6 tests passing (mocked Bitbucket API); registered and deployed to a development repository, advisory comment verified on PR `#1` (`bitbucket:mergeCheck` requires Custom merge checks admin toggle) |
 
 Automated tests use mocked Atlassian APIs and do not replace end-to-end checks on a live Atlassian site.
 

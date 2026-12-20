@@ -26,10 +26,10 @@ Only the latest commit on `main` is maintained.
 
 | App | Scopes |
 |---|---|
-| Jira | `read:jira-work`, `read:jira-user`, `write:jira-work`, `storage:app` |
+| Jira | `read:jira-work`, `read:jira-user`, `storage:app` |
 | Bitbucket | `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`, `read:repository:bitbucket`, `storage:app` |
 
-The Jira manifest also allows `unsafe-inline` styles and `unsafe-eval` scripts.
+The Jira manifest allows `unsafe-inline` styles (required by Atlassian Design System / Emotion runtime styling). `unsafe-eval` scripts and unused `write:jira-work` scope have been removed, and app icons are served as a bundled Forge resource (`resources/icons/archon-deciso-icon.svg`) rather than an external CDN.
 
 ## Controls in place
 
@@ -37,7 +37,7 @@ The Jira manifest also allows `unsafe-inline` styles and `unsafe-eval` scripts.
 |---|---|
 | Authenticated actor | Proposing, approving, rejecting, objecting and requesting an exception take the account ID from the Forge context |
 | Decision review | Only a listed approver or decider can approve or reject. An owner or proposer cannot review their own decision |
-| Quorum | One-way-door, cross-team and organisation-wide decisions need at least 2 approvals |
+| Quorum | One-way-door, cross-team, organisation-wide, and Gate-B-escalated decisions require at least 2 distinct eligible approvers; proposals with fewer eligible approvers are rejected server-side without clamping |
 | Two-step exceptions | A different, listed approver must approve a request. A reason is required, and duration is limited to 1–365 days |
 | Rovo | Every action declared in the manifest is read-only (`GET`) |
 | Concurrent writes | A revision claim stops two writers committing the same revision |
@@ -73,6 +73,5 @@ The Jira manifest also allows `unsafe-inline` styles and `unsafe-eval` scripts.
 
 ### Assurance
 
-- `unsafe-eval` and `write:jira-work` should be removed if they are not needed.
-- Visibility filtering is covered by automated tests (including a check that the tests fail when the filter is disabled), but there has been no independent security review or penetration test.
+- Visibility filtering and remediation controls (`SEC-HIGH-01`, `SEC-MED-02`, `SEC-MED-04`) are covered by automated tests, but there has been no independent security review or penetration test.
 - Rovo actions read the invoking user from the action context. That behaviour has not been verified on a live site; if the user is missing, the action falls back to unrestricted decisions only.

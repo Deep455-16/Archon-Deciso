@@ -21,7 +21,7 @@ All data is kept in Atlassian Forge storage, inside your own Atlassian installat
 
 ## Permissions used
 
-`read:jira-work`, `read:jira-user`, `write:jira-work` and `storage:app`.
+`read:jira-work`, `read:jira-user` and `storage:app`. The Jira app icon is bundled as a local Forge resource (`resources/icons/archon-deciso-icon.svg`); no external CDN icon requests are made.
 
 ## Retention and deletion
 

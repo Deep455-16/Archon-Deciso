@@ -160,6 +160,10 @@ export function NewDecisionModal({
     () => [...new Set([ownerAccountId, actor.accountId ?? ''].filter(Boolean))],
     [ownerAccountId, actor.accountId],
   );
+  const minApproversRequired =
+    reversibility === 'one-way-door' || blastRadius === 'cross-team' || blastRadius === 'org'
+      ? 2
+      : 1;
 
   const addService = (raw: string) => {
     const clean = raw.trim();
@@ -272,11 +276,15 @@ export function NewDecisionModal({
       seenConstraintKeys.add(dupKey);
     });
 
+    const eligibleApprovers = approverProfiles.filter((a) => !excludedIds.includes(a.accountId));
     if (approverProfiles.length === 0) {
       nextErrors['approvers'] = 'Select at least one required approver via the Jira user picker.';
-    } else if (approverProfiles.every((a) => excludedIds.includes(a.accountId))) {
+    } else if (eligibleApprovers.length === 0) {
       nextErrors['approvers'] =
         'Self-approval is prohibited: choose at least one approver other than the owner/proposer.';
+    } else if (eligibleApprovers.length < minApproversRequired) {
+      nextErrors['approvers'] =
+        `This decision requires at least ${minApproversRequired} distinct approvers other than the owner and proposer (because it is hard to undo or affects across teams / the whole organisation).`;
     }
 
     setErrors(nextErrors);
@@ -798,7 +806,11 @@ export function NewDecisionModal({
 
                   <JiraUserPicker
                     label="Required approvers"
-                    description="Pick Jira users who must approve this decision. The owner and proposer cannot approve their own proposal."
+                    description={
+                      minApproversRequired > 1
+                        ? `Pick at least ${minApproversRequired} distinct Jira users who must approve this decision (required for hard-to-undo, cross-team, or org-wide rules). The owner and proposer cannot approve their own proposal.`
+                        : 'Pick at least 1 Jira user who must approve this decision. The owner and proposer cannot approve their own proposal.'
+                    }
                     mode="multiple"
                     selected={approverProfiles}
                     onChange={setApproverProfiles}

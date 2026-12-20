@@ -369,3 +369,128 @@ The following items **cannot** be marked `VERIFIED` from local code and mocked t
 ### Overall Verdict: **CONDITIONALLY READY — Do NOT Submit Until P0 Blockers Are Fixed**
 
 Archon-Deciso has the **technical depth and architectural honesty to contend strongly at Codegeist 2026**, provided the team fixes the **live Jira JQL sync HTTP 400 defect**, resolves **`SEC-HIGH-01` (quorum clamping)** and **manifest hygiene (`write:jira-work`, `unsafe-eval`, Flaticon URL)**, fixes **`npm run lint`**, and adds **real screenshots, demo video link, and a working Forge install link** to `README.md` before the 22 December 2026 deadline.
+
+---
+
+## 11. Additional Phase — Dependency Map & Change Impact Analysis Audit
+
+**Audit Date:** 20 December 2026 · **Scope:** Frontend (`ImpactTab.tsx`, `GraphVisualization.tsx`, `WhatIfSimulator.tsx`, `GateAEvaluatorView.tsx`, `PullRequestAnalyzer.tsx`), Forge Resolvers (`apps/jira/src/resolvers/index.ts`, `redaction.ts`, `jira-store.ts`), Rovo Actions (`apps/jira/src/rovo/actions.ts`), Engine (`packages/engine/src/graph/relationship-graph.ts`, `classify/gate-a.ts`, `rules/evaluate-constraints.ts`, `whatif/simulate.ts`), Jira Sync & Bitbucket PR integration.
+
+### 11.1 Dependency Map (Section A) — Feature Matrix
+
+| # | Audit Criterion | Status | Evidence / Technical Reality |
+|---|---|---|---|
+| A.1 | Generated from actual persisted decision records & relationships | `VERIFIED` | `getGraph` (`resolvers/index.ts:616-619`) and `getDashboardOverview` (`:265-303`) call `readScoped(req, mode)` → `serializeGraphForUi(store)` (`:147-173`). Connected mode starts completely empty (`0` nodes, `0` edges) until real decisions or Jira sync populate `org:*`. Tested in `dependency-map-and-impact-audit.integration.test.ts`. |
+| A.2 | Jira issues, services, repos, files, components & decisions connected using real data | `PARTIALLY VERIFIED` | **Connected mode** materializes `service` and `decision` nodes (from `proposeDecision`, `ratifyProposal`, and `syncJiraWorkspaceContext`). **File paths** live on `decision.affects` (`type: 'path'`) and `node.pathPrefixes` rather than as graph nodes. **`repo`, `package`, `jira_issue`, and `pull_request` nodes** are defined in `RelationshipGraph` (`model/types.ts`) and populated in Demo Sandbox / Bitbucket PR checks, **not** automatically created as graph nodes by Jira sync. |
+| A.3 | Explicitly stored vs dynamically inferred relationships | `VERIFIED` | `governed_by` edges are **explicitly stored** on ratification (`memory-store.ts:616-628`) and propagated on atomic supersede (`:720-731`). `depends_on` edges between Jira components are **inferred** during `syncJiraWorkspaceContext` from Jira `issuelinks` when both linked issues carry components (`resolvers/index.ts:506-524`). |
+| A.4 | Nodes & edges represent real relationships, not fabricated connections | `VERIFIED` | Connected mode (`org:*`) never seeds sample nodes/edges; `assertNoSampleLeakage` (`jira-store.ts:172-184`) blocks persistence of `isSample: true` records. |
+| A.5 | Restricted decisions excluded for unauthorized users | `VERIFIED` | `scopeSnapshotForViewer` (`visibility.ts:67-96`) strips hidden `decision` nodes AND all `governed_by` edges referencing them before `serializeGraphForUi` or `askImpact` runs. Tested for `acc-stranger` and unauthenticated `undefined`. |
+| A.6 | Tenant & mode isolation maintained | `VERIFIED` | Per-site isolation enforced by Forge KVS installation boundaries; `org:*` vs `demo:*` namespace isolation verified in `dependency-map-and-impact-audit.integration.test.ts` and `part2-data-isolation.integration.test.ts`. |
+| A.7 | Graph updates when decisions or dependencies change | `VERIFIED` | `ratifyProposal` upserts `governed_by` edges immediately; `syncJiraWorkspaceContext` upserts component nodes & `depends_on` edges; UI refreshes overview after mutations/sync. **UI caveat:** `GraphVisualization.tsx:288` keys `<ReactFlow>` on `${rfNodes.length}-${rfEdges.length}`, so node-label edits or edge-type swaps with unchanged counts do not remount default positions. |
+| A.8 | Missing or incomplete relationships handled correctly | `VERIFIED` | Services with 0 edges render with `0 dep` count and return `downstreamDependents: []` without crashing or inventing edges. |
+| A.9 | Graph navigation, filtering, and node selection work | `PARTIALLY VERIFIED` | Node click (canvas & left-rail `Most connected services`), edge highlight, right-rail edge inspector, `Open Decision`, and ReactFlow pan/zoom `<Controls />` work (`VERIFIED`). **Gap:** **No search box or node-type/edge-type filter UI** exists in `GraphVisualization.tsx`. Also `<ReactFlow>` uses uncontrolled `defaultNodes`/`defaultEdges` (`GraphVisualization.tsx:289-290`), so clicking a node updates the side inspector and state, **not** canvas node/edge highlight styles until node/edge counts change. |
+| A.10 | Empty states and retrieval errors handled honestly | `VERIFIED` | Empty Connected mode displays `@atlaskit/empty-state` (`GraphVisualization.tsx:187-207`) guiding user to sync Jira, create a decision, or try isolated sample data; errors show retry banner (`:176-185`). |
+
+### 11.2 Check Impact / Change Impact Analysis (Section B) — Feature Matrix
+
+| # | Audit Criterion | Status | Evidence / Technical Reality |
+|---|---|---|---|
+| B.1 | Accepts proposed change, affected service, file path, Jira issue, or repo ref | `VERIFIED` | Supported via `WhatIfSimulator` (`previewChangeImpact` & `simulateWhatIf`), `GraphVisualization` quick diff preview, `GateAEvaluatorView` (live Jira issue key + preflight change), `PullRequestAnalyzer` (`evaluatePullRequestDiff`), and Rovo actions `askPreflight`, `askTicket`, `askPrDiff`, `askImpact`. |
+| B.2 | Retrieves relevant persisted decisions | `VERIFIED` | `evaluateGateA` filters `status === 'Approved'` decisions (`gate-a.ts:159`) and supplements scope/graph hits with BM25 safety-net retrieval (`minScore: 3.2`, `limit: 3`, `gate-a.ts:297`). |
+| B.3 | Identifies decisions connected through actual dependency relationships | `VERIFIED` | `RelationshipGraph.findGoverningPaths(startNodeIds, { maxHops: 3 })` (`relationship-graph.ts:205-340`) runs cycle-safe BFS across outbound and inbound structural edges (`depends_on`, `deployed_with`, `owns`), respecting `governed_by` `propagation` modes (`self`, `dependents`, `dependencies`, `both`). |
+| B.4 | Detects potentially affected constraints & assumptions | `VERIFIED` | `evaluateDecisionConstraints` (`evaluate-constraints.ts:126-210`) checks (1) structured package manifest diffs via `@adrkit/core` `matchPackagePattern`, (2) path globs via `matchPathPattern`, and (3) clause-level direction-aware text intent (`extractTermIntent`). |
+| B.5 | Identifies relevant owners & authorized approvers | `PARTIALLY VERIFIED` | `GateAEvaluationResult.routedApprovers` collects `decision.approvers` from blocking findings (`gate-a.ts:367-369`), and remediation fixed a real redaction leak in `redaction.ts:65-95` where `routedApprovers` previously leaked hidden decision approver IDs! **Gap:** UI cards in `WhatIfSimulator` / `GraphVisualization` do not display `owner` or `routedApprovers` names next to findings. |
+| B.6 | Explains why each decision is considered relevant | `VERIFIED` | Every finding carries `explanation`, `quotedEvidence`, `subjectExcerpt`, `detectedIntent`, `matchedConstraintId`, `firedMatchers`, and `graphPath.formatted` (`gate-a.ts:231-269`). |
+| B.7 | Distinguishes direct dependencies from inferred/indirect dependencies | `VERIFIED` | Direct target (`isDirectTarget = true`) yields `CONFIRMED_VIOLATION` with `confidence: 'deterministic'`; indirect transitive graph reach (`structuralHops >= 1`) downgrades to `POTENTIAL_CONFLICT` with `confidence: 'structural'` and explicit arrow/comma path (`evaluate-constraints.ts:91-120`, `gate-a.ts:235-236`). BM25-only hits cap at `POTENTIAL_CONFLICT` (`confidence: 'retrieval'`). |
+| B.8 | Handles missing, stale, or incomplete dependency info | `PARTIALLY VERIFIED` | Missing edges degrade cleanly (`NOT_GOVERNED` / `downstreamDependents: []`). However, inferred `depends_on` edges derived from Jira `issuelinks` are **additive only** — removing a Jira link later does not prune the old `edge:jira-link:*` edge from KVS (`resolvers/index.ts:514-521`). |
+| B.9 | Avoids claiming a change is safe when no matching decision is found | `VERIFIED` | Returns `overallVerdict: 'NOT_GOVERNED'`, `effectiveVerdict: 'NOT_GOVERNED'`, `confidence: 'none'`, and `groundedExplanation.abstained: true` (`gate-a.ts:40-47, 337-339`). Never upgrades silence to `ALIGNED`. |
+| B.10 | Returns evidence & traceability for every impact finding | `VERIFIED` | Findings include `decisionId`, `decisionVersion`, `sourceUrl`, `sourceLabel`, `quotedEvidence`, `subjectExcerpt`, `graphPath`, `activeExceptionId`, and `humanOverride`. |
+
+### 11.3 Accuracy & Security Audit Findings (Section C)
+
+- **NEW Security Defect Caught & Fixed (`SEC-HIGH-04` — `routedApprovers` Redaction Leak):**
+  - Our new `dependency-map-and-impact-audit.integration.test.ts` caught a real privacy leak in `apps/jira/src/resolvers/redaction.ts:89-91`: because `routedApprovers` holds account IDs (e.g. `['acc-reviewer-1']`) rather than decision IDs, the original `mentions(target['routedApprovers'])` check returned `false` and **leaked restricted decision approver account IDs** to unauthorized callers of `previewChangeImpact` and `evaluateIssueGateA`!
+  - **Fixed** in `apps/jira/src/resolvers/redaction.ts`: when any finding belongs to a hidden decision, `routedApprovers` is now rebuilt strictly from visible, active, non-waived blocking findings only.
+- **Overlapping decisions, false-positive/false-negative & polarity checks (`VERIFIED`):**
+  - In `dependency-map-and-impact-audit.integration.test.ts`: two overlapping `Approved` decisions on `payment-processing-service` (`mongodb` forbidden vs `redis` forbidden) evaluate independently; introducing `redis` flags only the Redis decision; removing `redis` yields `ALIGNED` (zero false positive); introducing both flags both; unrelated footer UI change yields `NOT_GOVERNED` with `abstained: true`.
+- **Direct vs transitive & synthetic scale (`VERIFIED`):**
+  - Engine synthetic benchmark: **6/6** accuracy, **p95 3.45ms**, 200 evaluations over a 500-node chain in **67ms**.
+  - Live-shape `checkout-service → payment-processing-service → DEC-002` returns `POTENTIAL_CONFLICT` (`structural`) vs direct `CONFIRMED_VIOLATION` (`deterministic`).
+
+### 11.4 Graph Construction, Traversal & Gate A Impact Algorithm Summary
+
+- **Data sources & execution flow:** `Custom UI` (`GraphVisualization` / `WhatIfSimulator` / `GateAEvaluatorView` / `PullRequestAnalyzer`) → `@forge/bridge` → `resolvers/index.ts` → `readViewerStore` / `readStore` (`jira-store.ts`, KVS `org:*` or `demo:*`) → `RelationshipGraph` & `evaluateGateA` (`packages/engine`) → `redactForViewer` / `stripHiddenDeep` (`redaction.ts`).
+- **Graph construction:** Adjacency maps (`outbound`, `inbound`) sorted deterministically by edge ID. Nodes typed `decision | service | component | repo | package | jira_issue | pull_request`; edges typed `depends_on | owns | deployed_with | governed_by`.
+- **Traversal logic:** Cycle-safe BFS (`findGoverningPaths`, default `maxHops = 3`), checking `allowsPropagation(mode, structuralSteps)` on every `governed_by` edge and storing the shortest path per `(startNodeId, decisionId)`.
+- **Impact pipeline:** Diff/file/package extraction → `@adr` marker extraction → target resolution (1. Jira component field, 2. path prefix, 3. package diff, 4. lexical alias) → BFS governing paths → `evaluateAffectsScope` (`@adrkit/core` `matchPathPattern` / `matchPackagePattern` / entity match, supporting `negate`) → `evaluateDecisionConstraints` (structured diff > path glob > clause intent) → BM25 safety-net pass (`minScore: 3.2`, capped at `POTENTIAL_CONFLICT` / `retrieval`) → exception & human override overlay → `overallVerdict` vs `effectiveVerdict`.
+
+### 11.5 Uncovered Cases & Known Limitations
+
+1. **Stale inferred `issuelinks` edges:** Removing a link between two Jira issues does not prune previously inferred `edge:jira-link:*` edges on subsequent syncs.
+2. **ReactFlow uncontrolled canvas props:** `GraphVisualization.tsx:289-290` uses `defaultNodes`/`defaultEdges` keyed only by counts; node-highlight styling on selection does not dynamically update on the canvas without remounting.
+3. **No graph search/filter UI** in `GraphVisualization.tsx` (e.g., filter by node type, edge type, or domain).
+4. **No `repo`/`package` graph nodes generated from Jira sync** (only `service` and `decision` nodes are created in Connected Jira mode).
+5. **What-if `modify` heuristic:** `memory-store.ts:1158-1162` flips constraint polarity only when summary text contains `'allow'` or `'relax'`.
+6. **Honest Verdict — Production-Functional vs Visual Demo?**
+   - **Check Impact (Gate A & What-If engine):** **Genuinely production-functional** for deterministic decision/path/package/graph evaluation, redaction, and traceability (subject to Jira permissions caveat `SEC-HIGH-03`).
+   - **Dependency Map UI:** **Genuinely backed by real KVS state (not a fake visual demo)**, but **partially mature** visually due to uncontrolled ReactFlow highlight props, missing filter UI, and additive-only `issuelinks` inference.
+
+---
+
+## 12. Remediation Status & Verification Ledger (`fix/pre-hackathon-remediation`)
+
+**Baseline Audit Commit:** `61a9394` (untouched on `main`)  
+**Baseline Report Commit:** `65ad7fc` on `fix/pre-hackathon-remediation`  
+**External Deployments / Mutations Executed:** **None** (zero `forge deploy`, `forge install`, `git push`, Jira edits, or Bitbucket PR edits).
+
+### 12.1 Approved Remediation Items (P0 + P1 + Selective P2)
+
+| Tier | Item | Status | Files Changed & Regression Evidence |
+|---|---|---|---|
+| **P0.1** | Fix live Jira JQL sync HTTP 400 (`project in (...)`, unbounded `ORDER BY`, raw user text, missing `errorMessages`) | **VERIFIED** *(code & tests; live redeploy pending approval)* | `apps/jira/src/resolvers/jira-store.ts` (`quoteJqlValue`, `ensureBoundedJql`, `sanitizeUserJqlFilter`, `extractJiraErrorDetail`), `apps/jira/src/resolvers/index.ts` (`syncJiraWorkspaceContext` per-project fallback, skip empty workspace). **5 regression tests** pass in `dependency-map-and-impact-audit.integration.test.ts`. |
+| **P0.2** | Make `README.md` submission-ready (screenshots, judge walkthrough, honest video/install link status) | **PARTIALLY VERIFIED** *(awaiting user video upload & Forge distribution URL)* | Copied 4 genuine PII-free screenshots into `docs/screenshots/` (`jira-issue-panel.png`, `jira-decisions-light.png`, `jira-impact-dark.png`, `bitbucket-pr-check.png`; explicitly excluded `final_step_350.png`). Updated `README.md` with screenshots, 3-minute walkthrough, test counts (`315`), and explicit honest notes that YouTube demo URL and production Forge install link are pending author action. |
+| **P1** | `SEC-HIGH-01` — Enforce derived minimum quorum (no clamping `2 → 1`) | **VERIFIED** | `packages/engine/src/store/memory-store.ts` (`proposeDecision` checks `baselineDerived` + preflight `evaluateGateB` before persisting; removed `clampedQuorum`), `apps/jira/src/ui/components/NewDecisionModal.tsx` (inline validation + dynamic description). Updated 3 test fixtures expecting 2 approvers (`phase1-real-decisions.test.ts`, `phase1-real-governance.integration.test.ts`, `phase4-investigations-and-queries.test.ts`). Regression test `[REGRESSION SEC-HIGH-01]` passes in `phase3-authz-audit.integration.test.ts`. |
+| **P1** | `SEC-HIGH-02` / `SEC-MED-01` / `SEC-MED-03` — Remove unused `write:jira-work`, remove `unsafe-eval`, self-host icon | **VERIFIED** *(pending live deploy & UI smoke test)* | `apps/jira/manifest.yml`: removed `write:jira-work` and `scripts: ["unsafe-eval"]`, replaced all 3 `flaticon.com` URLs with `resource:icons;archon-deciso-icon.svg`. Added tracked `apps/jira/resources/icons/archon-deciso-icon.svg` (intentionally outside gitignored `apps/jira/static/`). Verified zero `eval(`/`new Function(` in Vite static bundles. Updated `PRIVACY.md` & `SECURITY.md`. |
+| **P1** | `SEC-MED-02` — Enforce integer `extensionDays` bounds (`1..365`) | **VERIFIED** | `packages/engine/src/store/memory-store.ts` (`extendException` rejects non-integer, `<1`, `>365`, `NaN`). Regression test `[REGRESSION SEC-MED-02]` passes. |
+| **P1** | `SEC-MED-04` — `requireActorId` on `resetDemoSandbox`, `viewerOf(req)` in `evaluateIssueGateA`, read-only `askTicket` | **VERIFIED** | `apps/jira/src/resolvers/index.ts`, `apps/jira/src/rovo/actions.ts` (`askTicket` uses `readStore` + pure `evaluateGateA`, zero KVS writes). Regression test `[REGRESSION SEC-MED-04 + P2]` passes. |
+| **P1** | `SEC-HIGH-04` *(caught during Additional Phase audit)* — `routedApprovers` redaction leak | **VERIFIED** | `apps/jira/src/resolvers/redaction.ts`: rebuilds `routedApprovers` strictly from visible, active, non-waived blocking findings when any finding is hidden. Verified in `dependency-map-and-impact-audit.integration.test.ts`. |
+| **P2** | Fix root `npm run lint` & remove deprecated `apps/jira/.eslintignore` | **VERIFIED** | Updated `package.json`, `apps/jira/package.json`, `apps/bitbucket/package.json`, `eslint.config.mjs`, `apps/jira/eslint.config.mjs`; deleted `apps/jira/.eslintignore`. Root + Jira + Bitbucket lint all exit `0` with zero warnings. |
+| **P2** | Sync root `ARCHITECTURE.md` & `docs/ARCHITECTURE.md` + align Node docs (`>=22.0.0`) | **VERIFIED** | `diff -u ARCHITECTURE.md docs/ARCHITECTURE.md` is empty; `package.json` `engines.node: ">=22.0.0"` aligned with Forge `nodejs22.x` without altering Forge runtime. |
+| **P2** | Expose optional `action` parameter on `askWhatIf` | **VERIFIED** | `apps/jira/manifest.yml` (`ask-whatif` optional `action` input) & `apps/jira/src/rovo/actions.ts` (`remove | modify | introduce` validation). Regression-tested. |
+| **P2** | Document `decisionDriftCheckTrigger` status clearly | **VERIFIED** | Added explicit JSDoc in `apps/jira/src/resolvers/index.ts` and updated `README.md` + `ARCHITECTURE.md` + `docs/ARCHITECTURE.md` (read-only diagnostic lookup, zero `asApp()` fetch, zero KVS writes). |
+
+### 12.2 Deferred P2 Register (Explicitly Untouched Per Approval)
+
+The following items were **NOT** modified or deleted and await separate review:
+- `apps/jira/src/rovo/agent-tools.ts` and `apps/jira/src/rovo/index.ts` (and re-exports in `apps/jira/src/index.ts`)
+- `@forge/events` and `@forge/ui` in `apps/jira/package.json`
+- `GovernanceEngineStore.getIssueContext()` fallback in `packages/engine/src/store/memory-store.ts`
+- `apps/jira/src/ui/components/DecisionRegistry.tsx` and `IntelligenceDashboard.tsx`
+- `apps/jira/src/__tests__/rovo-tools.integration.test.ts` (36 self-mocked tests)
+
+### 12.3 Post-Remediation Build, Lint & Test Suite Results
+
+| Command | Exit | Exact Result |
+|---|---|---|
+| `npm run typecheck` | `0` | 0 errors across `engine`, `bitbucket-app`, `jira-app` |
+| `npm run lint && npm run --workspace=@decision-intelligence/jira-app lint && npm run --workspace=@decision-intelligence/bitbucket-app lint` | `0` | 0 errors, 0 deprecation warnings across all 3 workspaces |
+| `npm run build` | `0` | Built `engine`, `bitbucket-app`, `jira-app` backend, `issue-panel` (`728.75 kB`), `global-page` (`1,516.42 kB`) |
+| `npm test` | `0` | **315 passed** across 26 files: `engine` **176/176** (`425ms`, synthetic `6/6`, p95 `3.45ms`, 500-node chain `67ms`) · `bitbucket` **6/6** (`307ms`) · `jira` **133/133** (`1.59s`, incl. 8 Phase 3 regression tests + 8 Dependency Map/JQL audit tests) |
+| `forge lint` (`apps/jira`) | `1` *(approval only)* | **0 errors, 0 warnings**, 1 expected `MAJOR_VERSION_RULE` approval (`Change due to scope modification` from removing `write:jira-work`) + Forge CLI `PermissionLinter` `"Unknown product"` warning |
+| `forge lint` (`apps/bitbucket`) | `0` | `No issues found.` |
+
+### 12.4 P3 External Verification Results & Remaining Manual Checklists
+
+| Check | Status | Observed Evidence / Blocker |
+|---|---|---|
+| **P3.1 — Live Multi-Action Rovo Chat (`https://one-atlas-sqpm.atlassian.net`)** | **PARTIALLY VERIFIED** *(unredeployed dev)* | Read-only browser subagent (`visited_origins: https://one-atlas-sqpm.atlassian.net`) opened **Ask Rovo → Archon-Deciso Agent** and ran 3 read-only queries (`Search decisions about Redis.`, `Which decisions or exceptions are awaiting approval?`, `Inspect exceptions`). **Subagent reported** grounded live responses returning real workspace proposal `DEC-001: Decision-1`, objection `OBJ-1`, Atlassian account IDs (`712020:...`), `0 of 1` approval progress, and honest zero-exception results *(only `final_step_24.png` is host-listed as `latest_screenshot`; Rovo intermediate screenshots were sandbox-local)*. **New live observations to review before final submission:** (1) `DEC-001` Gate B reported a schema validation error (`invalid decider format`) because raw Jira `712020:...` account IDs contain `:`; (2) two `Archon-Deciso Agent` entries appeared in the Rovo picker on the dev site. |
+| **P3.2 — Bitbucket Custom Merge Checks (`https://bitbucket.org/one-atlas-sqpm/archon-pr-test/pull-requests/1`)** | **BLOCKED / EXTERNALLY UNVERIFIED** | Host-verified screenshot `final_step_24.png` returned **HTTP 403 IP allowlist block** (`You're currently blocked from this page` — IP `49.43.177.7` not allowlisted). Cannot verify `advisoryMergeCheck` (`Custom merge checks` panel) without VPN/allowlist access. *(PR trigger comment `#comment-925162024` remains verified from prior unblocked run.)* |
+| **P3.3 — Desktop Safari Downloads (`.json`, `.txt`, `.docx`)** | **EXTERNALLY UNVERIFIED** | Built-in browser is Chromium WebView. Automated tests (`downloads.test.ts`, 3/3) verify SHA-256 preservation and account-ID scrubbing. **Manual macOS Safari checklist:** (1) Open `More → Export for Bitbucket` in Safari → click Download `.json`, verify SHA-256 matches preview; (2) Download `.txt`, verify no `712020:` / account IDs; (3) Download `.docx`, open cleanly in Pages/Word with decision tables; (4) Verify sample exports include `[SAMPLE]` label. |
+| **P3.4 — Two-Account Live Approval Ceremony** | **EXTERNALLY UNVERIFIED** | Automated multi-principal authz, owner-spoofing, outsider rejection, self-approval blocking, and quorum=2 enforcement all pass in `phase3-authz-audit.integration.test.ts`. Live browser execution requires **deploying `fix/pre-hackathon-remediation` to `development` + `forge install --upgrade`** (after user approval) and signing in with two distinct real Jira accounts to confirm: proposer cannot self-approve, outsider is blocked, reviewer 1 leaves proposal `In Review (1/2)`, reviewer 2 ratifies to `Approved (2/2)`. |
+
+### 12.5 Remaining Risks & Next Decisions Requiring Author Approval
+
+1. **Redeploy to `development` + `forge install --upgrade` (`apps/jira`):** Required before live Jira JQL sync fix, `SEC-HIGH-01`, `write:jira-work` removal (`MAJOR_VERSION_RULE`), CSP tightening, and self-hosted SVG icon take effect on `one-atlas-sqpm.atlassian.net` (must smoke-test `issue-panel`, `global-page`, and ReactFlow without `unsafe-eval`).
+2. **Investigate Gate B `deciders` format warning on live `712020:...` account IDs** (reported in P3.1 live Rovo reply on `DEC-001`) and check why two `Archon-Deciso Agent` entries appeared in the Rovo picker.
+3. **Bitbucket IP allowlist / Custom merge checks:** Re-run P3.2 from an allowlisted network/VPN or with IP allowlisting disabled.
+4. **Submission packaging:** Record & upload YouTube demo video, optionally approve production Forge deploy + Developer Console Distribution installation link, and add both URLs to `README.md` before the 22 Dec 2026 deadline.

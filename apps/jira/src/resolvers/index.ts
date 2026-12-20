@@ -18,9 +18,11 @@ import {
   listInvestigations,
   mutateInvestigations,
   mutateStore,
+  quoteJqlValue,
   readStore,
   readViewerStore,
   resetDemoStore,
+  sanitizeUserJqlFilter,
   searchConnectedJiraIssues,
   searchJiraUsers,
   type InvestigationTurnRecord,
@@ -459,21 +461,63 @@ resolver.define<{ projectKeys?: string[]; jql?: string; maxIssues?: number }, un
   async (req) => {
     const actorId = requireActorId(req);
     const projects = await fetchConnectedJiraProjects();
-    const targetKeys =
+    const targetKeys = (
       req.payload?.projectKeys && req.payload.projectKeys.length > 0
-        ? req.payload.projectKeys.map((k) => k.trim().toUpperCase()).filter(Boolean)
-        : projects.slice(0, 10).map((p) => p.key);
+        ? req.payload.projectKeys.map((k) => k.trim().toUpperCase())
+        : projects.slice(0, 10).map((p) => p.key.trim().toUpperCase())
+    ).filter((k) => /^[A-Z][A-Z0-9_]*$/.test(k));
 
     const componentArrays = await Promise.all(
       targetKeys.map((key) => fetchProjectComponents(key).catch(() => [])),
     );
     const components = componentArrays.flat();
-    const defaultJql =
-      targetKeys.length > 0
-        ? `project in (${targetKeys.join(',')}) ORDER BY updated DESC`
-        : 'ORDER BY updated DESC';
-    const jql = req.payload?.jql?.trim() || defaultJql;
-    const issues = await searchConnectedJiraIssues(jql, req.payload?.maxIssues ?? 20);
+    const rawUserJql = req.payload?.jql?.trim() ?? '';
+    const maxIssues = req.payload?.maxIssues ?? 20;
+
+    let issues: Awaited<ReturnType<typeof searchConnectedJiraIssues>> = [];
+    if (rawUserJql || targetKeys.length > 0) {
+      const jql = sanitizeUserJqlFilter(rawUserJql, targetKeys);
+      try {
+        issues = await searchConnectedJiraIssues(jql, maxIssues);
+      } catch (err) {
+        if (
+          !rawUserJql &&
+          err instanceof JiraIntegrationError &&
+          err.httpStatus === 400 &&
+          targetKeys.length > 1
+        ) {
+          const perProjectLimit = Math.max(2, Math.ceil(maxIssues / targetKeys.length));
+          const collected: Awaited<ReturnType<typeof searchConnectedJiraIssues>> = [];
+          let succeededProjects = 0;
+          let lastProjectError: unknown = err;
+          for (const key of targetKeys) {
+            try {
+              const part = await searchConnectedJiraIssues(
+                `project = ${quoteJqlValue(key)} ORDER BY updated DESC`,
+                perProjectLimit,
+              );
+              collected.push(...part);
+              succeededProjects += 1;
+            } catch (perErr) {
+              lastProjectError = perErr;
+            }
+          }
+          if (succeededProjects === 0) {
+            throw lastProjectError;
+          }
+          const seenKeys = new Set<string>();
+          issues = collected
+            .filter((item) => {
+              if (seenKeys.has(item.issueKey)) return false;
+              seenKeys.add(item.issueKey);
+              return true;
+            })
+            .slice(0, maxIssues);
+        } else {
+          throw err;
+        }
+      }
+    }
     const nowIso = new Date().toISOString();
 
     return mutateStore(
@@ -563,7 +607,8 @@ resolver.define<{ projectKeys?: string[]; jql?: string; maxIssues?: number }, un
   },
 );
 
-resolver.define('resetDemoSandbox', async () => {
+resolver.define('resetDemoSandbox', async (req) => {
+  requireActorId(req);
   await resetDemoStore();
   return { reset: true, mode: 'demo' as const };
 });
@@ -648,7 +693,8 @@ resolver.define<{ issueKey: string; mode?: WorkspaceDataMode }, unknown>(
   'evaluateIssueGateA',
   async (req) => {
     const mode = resolveMode(req.payload);
-    const actorId = getOptionalActorId(req);
+    const viewer = viewerOf(req);
+    const actorId = viewer ?? 'anonymous';
     const issue = await fetchIssue(req.payload.issueKey);
     const subject: ChangeSubject = {
       id: issue.issueKey,
@@ -667,7 +713,7 @@ resolver.define<{ issueKey: string; mode?: WorkspaceDataMode }, unknown>(
     return mutateStore(
       (store) => {
         const result = store.evaluateChangeGateA(subject, actorId, new Date().toISOString());
-        return redactForViewer(store, serializeGateAEvaluationForUi(store, result), actorId);
+        return redactForViewer(store, serializeGateAEvaluationForUi(store, result), viewer);
       },
       6,
       mode,
@@ -1369,7 +1415,15 @@ resolver.define<{ mode?: WorkspaceDataMode }, unknown>('exportGovernanceSnapshot
   return exportGovernanceSnapshotBundle(store, actorId);
 });
 
-// Drift check trigger handler
+/**
+ * Jira issue trigger (`avi:jira:created:issue`, `avi:jira:updated:issue`).
+ *
+ * Current status: WIRED as a read-only diagnostic lookup over subjects already stored in KVS.
+ * It intentionally performs no `asApp()` Jira REST fetch and no KVS writes so Archon-Deciso
+ * preserves strict user-scoped (`asUser()`) Jira read permissions and avoids unauthenticated
+ * background mutations to decision history. Live drift status is persisted when a user opens
+ * the issue panel, runs Gate A, or runs Workspace Sync.
+ */
 export async function decisionDriftCheckTrigger(payload: {
   event?: string;
   issueKey?: string;

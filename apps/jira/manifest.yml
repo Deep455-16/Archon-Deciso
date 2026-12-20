@@ -5,19 +5,19 @@ modules:
       resolver:
         function: archonResolver
       title: "Archon-Deciso: Decision Intelligence"
-      icon: https://cdn-icons-png.flaticon.com/512/3063/3063971.png
+      icon: resource:icons;archon-deciso-icon.svg
   jira:globalPage:
     - key: archon-deciso-global-page
       resource: global-page
       resolver:
         function: archonResolver
       title: "Archon-Deciso"
-      icon: https://cdn-icons-png.flaticon.com/512/3063/3063971.png
+      icon: resource:icons;archon-deciso-icon.svg
   rovo:agent:
     - key: archon-deciso-rovo
       name: "Archon-Deciso Agent"
       description: "Autonomous engineering decision intelligence for architectural governance, change impact analysis, what-if simulation, and compliance verification."
-      icon: https://cdn-icons-png.flaticon.com/512/3063/3063971.png
+      icon: resource:icons;archon-deciso-icon.svg
       prompt: |
         You are Archon-Deciso, an Atlassian-native autonomous Engineering Decision Intelligence agent.
         Your deterministic engine (Gate A for change evaluation, Gate B for decision governance) is the sole authority for verdicts, graph paths, approvals, and policy compliance.
@@ -89,6 +89,11 @@ modules:
           type: string
           required: true
           description: Decision ID such as DEC-002
+        action:
+          title: Simulation action
+          type: string
+          required: false
+          description: Simulation action — remove (default), modify, or introduce
         summary:
           title: Scenario summary
           type: string
@@ -253,6 +258,8 @@ resources:
     path: static/issue-panel/build
   - key: global-page
     path: static/global-page/build
+  - key: icons
+    path: resources/icons
 
 app:
   id: ari:cloud:ecosystem::app/54957888-22bd-49c0-aa68-194f7eb8ed9e
@@ -263,8 +270,6 @@ permissions:
   scopes:
     - read:jira-work
     - read:jira-user
-    - write:jira-work
     - storage:app
   content:
     styles: ["unsafe-inline"]
-    scripts: ["unsafe-eval"]

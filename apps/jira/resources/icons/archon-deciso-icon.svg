@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Archon-Deciso">
+  <defs>
+    <linearGradient id="ad-grad" x1="12" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED"/>
+      <stop offset="55%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="ad-orbit" x1="8" y1="40" x2="56" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9333EA"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#05060B"/>
+  <path d="M32 11L15 51h8.5l8.5-21.5L40.5 51H49L32 11z" fill="url(#ad-grad)"/>
+  <path d="M12 40c6 5.5 22 4.5 39-14l-5.5 1 1.5 5.5c-15 14-29.5 14.5-35 7.5z" fill="url(#ad-orbit)"/>
+  <path d="M32 25l1.9 5.1L39 32l-5.1 1.9L32 39l-1.9-5.1L25 32l5.1-1.9L32 25z" fill="#FFFFFF"/>
+</svg>
