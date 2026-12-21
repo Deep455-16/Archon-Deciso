@@ -531,3 +531,36 @@ The following items were **NOT** modified or deleted and await separate review:
 
 ### 13.6 Remaining live verification (NOT executed)
 Deploy to development, `forge install --upgrade`, then: Rovo picker shows one agent; multi-action Rovo chat; Gate B on `DEC-001` shows no schema error with `712020:` IDs; authorised vs unauthorised approval; self-approval blocked; Gate A / Check Impact. Nothing in this section was run against the deployed app.
+
+
+### 13.7 Post-Deployment Gate B Runtime Investigation & Stale-KVS Healing
+- **Symptom after deploying `303a209`:** Live Rovo evaluation of `DEC-001` on `one-atlas-sqpm.atlassian.net` still returned `deciders.0: Expected @handle, team:slug, or an email address` even after `forge deploy -e development --approve MAJOR_VERSION_RULE` and `forge install --upgrade`.
+- **Phase 1 — Deployment source & packaging (`[VERIFIED]`):**
+  - Branch `fix/rovo-identity-and-agent-registration` at `303a209` (`main` untouched at `bf2c293`).
+  - `packages/engine/src/adrkit/gate-b.ts` (`303a209`) contains `toAdrIdentity` / `fromAdrIdentity` applied at all 10 adrkit boundary points (lines 159–161, 190, 202, 204, 490, 497–498, 500–503, 514).
+  - `@forge/bundler` (`NodeBundler`, Webpack `target: 'node18'`, `ts-loader`, standard Node resolution) resolves `@decision-intelligence/engine` via `node_modules/@decision-intelligence/engine` -> `packages/engine/package.json` `"exports": "./dist/index.js"` -> `packages/engine/dist/adrkit/gate-b.js`. `packages/engine/dist/adrkit/gate-b.js` (compiled `2026-12-20 23:12`) already contained `toAdrIdentity`. **Cause A (missing source) and Cause B (wrong resolver/action wiring) are ruled out.**
+  - Build requirement: because Webpack bundles `packages/engine/dist/`, always run `npm run build` after editing `packages/engine/src/*` and before `forge deploy`.
+- **Phase 2 & 3 — Actual Rovo execution path & verified root cause (`[VERIFIED]` — Cause D: stale persisted KVS cache + read-path defect):**
+  - Live execution path: `apps/jira/manifest.yml` (`rovo:agent` `archon-deciso-rovo` -> action `ask-decision` -> `function: askDecision` -> `handler: index.askDecision`) -> `apps/jira/src/index.ts:25` -> `apps/jira/src/rovo/actions.ts:43` (`askDecision`) -> `readActionStore(ctx)` -> `readViewerStore('connected', rovoViewerId(ctx))` -> `readChunkedSnapshot` (Forge KVS) -> `store.getLatestGateB(decision.id)`. (`apps/jira/src/rovo/agent-tools.ts` / `src/rovo/index.ts` is unwired in `manifest.yml`.)
+  - `GovernanceEngineStore.getLatestGateB()` (`packages/engine/src/store/memory-store.ts:216-218`) previously returned `this.gateBEvaluations.get(decisionId)` verbatim from KVS and **never invoked `evaluateGateB()`**. `this.gateBEvaluations.set(...)` only ran once at initial proposal creation (`submitDecisionProposalGateB`, line 424). The same cached map was read by `getDecisionDetail` (`apps/jira/src/resolvers/index.ts:636`) and `getDecisionsHistory` (`apps/jira/src/resolvers/index.ts:364`).
+  - Because `DEC-001` was created before `303a209`, its pre-fix `GateBEvaluationResult` (`deciders.0: Expected @handle, team:slug, or an email address`) stayed persisted in `snapshot.gateBEvaluations['DEC-001']` and was returned unchanged after deploying `303a209`. `colon-account-id-gate-b.test.ts` previously tested only new proposals via `proposeDecision`.
+  - Secondary leak fixed during trace: `evaluateGateB()` previously decoded `@acct-...` only on top-level `routeTarget.human` and `summary`, leaving raw `@acct-...` tokens inside `report.routing.target.human` and `report.results[].findings[].message` / `patch.deterministicFindings[].message`.
+- **Phase 4 — Minimal remediation (no schema weakening, no stored-ID mutation):**
+  - `packages/engine/src/adrkit/gate-b.ts`: added `decodeAdrIdentitiesInText()` and applied decoding across `decodedTarget`, `decodedReport`, and `decodedPatch` before returning from `evaluateGateB()`.
+  - `packages/engine/src/store/memory-store.ts`: updated `getLatestGateB(decisionId)` to re-evaluate active proposals (`Draft` / `Proposed` / `In Review`) and heal finalized decisions only when a cached `schema-valid` rule failed (`status === 'fail'`). Read-only `GET` actions/resolvers operate on the viewer-scoped in-memory copy (`readViewerStore`), performing zero KVS writes, leaving `DEC-001`, stored `712020:...` IDs, `OBJ-1`, and the SHA-256 ledger intact. Genuinely malformed deciders still fail `AdrFrontmatter.safeParse`.
+- **Phase 5 — Other `DEC-001` findings (quorum & `OBJ-1`, `[VERIFIED]`):**
+  - `@adrkit/evaluator@0.20.1` `evaluatePass0` contains **zero** quorum, approval-count, or objection rules (verified in `node_modules/@adrkit/evaluator/dist/index.js`); Rovo summarizes `decision.review` returned alongside `latestGateB`.
+  - Server-side enactment in `@decision-intelligence/engine` **explicitly enforces both**: `checkRatificationEligibility()` (`packages/engine/src/governance/lifecycle.ts:250-277`), called by `approveDecision()`, `ratifyProposal()`, and `supersedeDecisionAtomic()`, blocks transition to `Approved` when `decision.review.objections.some(o => !o.resolved)` OR `new Set(decision.review.approvals).size < decision.review.quorum`. Neither `DEC-001` nor `OBJ-1` was modified.
+- **Regression tests added (4 new tests):**
+  - `packages/engine/test/colon-account-id-gate-b.test.ts` (+2 tests, 6 total): stale pre-`303a209` `DEC-001` (`In Review`, `712020:...`, `OBJ-1`) healed with zero `@acct-` leak and intact ledger/objection; stale `Approved` decision healed without changing status while malformed decider still fails `schema-valid`.
+  - `apps/jira/src/__tests__/rovo-gate-b-stale-kvs.integration.test.ts` (2 tests): end-to-end `@forge/kvs` + `askDecision` + `getDecisionDetail` + `getDecisionsHistory` healing with zero KVS revision bump; `approveDecision` blocks self-approval, blocks outsider, records eligible `1/1` approval, and still keeps `ratified: false` / `In Review` due to unresolved `OBJ-1`.
+- **Local validation results after fix (exact):**
+  | Command | Exit | Result |
+  |---|---|---|
+  | `npm run typecheck` | `0` | All 3 workspaces clean |
+  | `npm run lint` | `0` | Zero errors, zero warnings |
+  | `npm test` | `0` | **323 passed / 28 files** (`engine` 182/182 across 14 files, `bitbucket` 6/6 across 1 file, `jira` 135/135 across 13 files) |
+  | `npm run build` | `0` | Refreshed `packages/engine/dist/` (`decodeAdrIdentitiesInText`, `hasCachedSchemaFailure` verified present), `apps/bitbucket/dist/`, `apps/jira/dist/`, and Vite UI bundles (existing >500 kB chunk warnings) |
+  | `forge lint` (`apps/jira`) | `0` | `No issues found.` (pre-existing `PermissionLinter` `"Unknown product"` warning) |
+- **Remaining live verification (NOT executed in this session):**
+  - After authorized `forge deploy -e development` (no scope change expected; `npm run build` already refreshed `packages/engine/dist/`), re-run Rovo `Get decision details` (`ask-decision`) on `DEC-001` and confirm: `schema-valid` passes, no `Expected @handle` / `@acct-` text appears, `routeTarget` resolves to the original `712020:...` reviewer ID, `OBJ-1` remains unresolved, and Decision Detail / History views match.

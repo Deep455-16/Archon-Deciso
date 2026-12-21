@@ -67,6 +67,10 @@ export function fromAdrIdentity(id: string): string {
   );
 }
 
+function decodeAdrIdentitiesInText(text: string): string {
+  return text.replace(/@acct-[A-Za-z0-9-]+/g, (token) => fromAdrIdentity(token));
+}
+
 export function toAdrStatus(status: DecisionStatus): AdrStatus {
   switch (status) {
     case 'Draft':
@@ -557,18 +561,48 @@ export function evaluateGateB(input: EvaluateGateBInput): GateBEvaluationResult 
     .filter((r) => r.status === 'fail')
     .map((r) => `${r.rule} (${r.severity ?? 'warn'})`);
 
-  const targetDesc =
+  const decodedTarget =
     report.routing.target.kind === 'resolved'
-      ? `routed to ${fromAdrIdentity(report.routing.target.human)} (via ${report.routing.target.via})`
-      : report.routing.target.kind === 'unresolved'
+      ? { ...report.routing.target, human: fromAdrIdentity(report.routing.target.human) }
+      : report.routing.target;
+
+  const decodedReport: typeof report = {
+    ...report,
+    routing: {
+      ...report.routing,
+      target: decodedTarget,
+    },
+    results: report.results.map((r) => ({
+      ...r,
+      findings: r.findings.map((f) =>
+        f.message !== undefined
+          ? { ...f, message: decodeAdrIdentitiesInText(f.message) }
+          : f,
+      ),
+    })),
+  };
+
+  const decodedPatch: typeof patch = {
+    ...patch,
+    deterministicFindings: patch.deterministicFindings.map((f) =>
+      f.message !== undefined
+        ? { ...f, message: decodeAdrIdentitiesInText(f.message) }
+        : f,
+    ),
+  };
+
+  const targetDesc =
+    decodedTarget.kind === 'resolved'
+      ? `routed to ${decodedTarget.human} (via ${decodedTarget.via})`
+      : decodedTarget.kind === 'unresolved'
         ? 'escalation required (named human target unresolved — requires admin assignment)'
         : 'no mandatory escalation trigger proven';
 
   const summaryParts = [
-    `Gate B Pass 0 (${report.rubricVersion}): outcome=${report.outcome}`,
+    `Gate B Pass 0 (${decodedReport.rubricVersion}): outcome=${decodedReport.outcome}`,
     failedRules.length > 0 ? `failed rules=[${failedRules.join(', ')}]` : 'all structural rules passed',
-    report.routing.escalate
-      ? `ESCALATE (${report.routing.reasons.join(', ')}) -> ${targetDesc}`
+    decodedReport.routing.escalate
+      ? `ESCALATE (${decodedReport.routing.reasons.join(', ')}) -> ${targetDesc}`
       : targetDesc,
   ];
   if (contradictedDecisionIds.length > 0) {
@@ -579,16 +613,13 @@ export function evaluateGateB(input: EvaluateGateBInput): GateBEvaluationResult 
     proposalDecisionId: input.proposal.id,
     proposalAdrId: input.proposal.adrId,
     evaluatedDate: input.evaluationDate,
-    report,
-    patch,
+    report: decodedReport,
+    patch: decodedPatch,
     contradictedDecisionIds,
-    escalate: report.routing.escalate,
-    escalationReasons: report.routing.reasons,
-    routeTarget:
-      report.routing.target.kind === 'resolved'
-        ? { ...report.routing.target, human: fromAdrIdentity(report.routing.target.human) }
-        : report.routing.target,
-    canProceedWithoutEscalation: report.outcome === 'ok' && !report.routing.escalate,
+    escalate: decodedReport.routing.escalate,
+    escalationReasons: decodedReport.routing.reasons,
+    routeTarget: decodedTarget,
+    canProceedWithoutEscalation: decodedReport.outcome === 'ok' && !decodedReport.routing.escalate,
     summary: summaryParts.join(' · '),
   };
 }

@@ -214,7 +214,35 @@ export class GovernanceEngineStore {
   }
 
   public getLatestGateB(decisionId: string): GateBEvaluationResult | undefined {
-    return this.gateBEvaluations.get(decisionId);
+    const cached = this.gateBEvaluations.get(decisionId);
+    const decision = this.decisions.get(decisionId);
+    if (!decision) {
+      return cached;
+    }
+    const isProposalStatus =
+      decision.status === 'Draft' ||
+      decision.status === 'Proposed' ||
+      decision.status === 'In Review';
+    const hasCachedSchemaFailure =
+      cached?.report?.results?.some((r) => r.rule === 'schema-valid' && r.status === 'fail') ===
+      true;
+
+    if (!isProposalStatus && !hasCachedSchemaFailure) {
+      return cached;
+    }
+
+    const candidate: DecisionRecord = isProposalStatus
+      ? decision
+      : { ...decision, status: 'In Review' };
+    const fresh = evaluateGateB({
+      proposal: candidate,
+      existingDecisions: this.listDecisions(),
+      graph: this.graph,
+      principals: this.listPrincipals(),
+      evaluationDate: cached?.evaluatedDate ?? decision.updatedAt.slice(0, 10),
+    });
+    this.gateBEvaluations.set(decisionId, fresh);
+    return fresh;
   }
 
   public listExceptions(): readonly ExceptionRecord[] {
