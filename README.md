@@ -11,7 +11,7 @@
 Engineering decision intelligence for Jira, built on Atlassian Forge for **Codegeist 2026**.
 
 <a href="https://youtu.be/1AqTb7Mu-CM"><img alt="Watch demo" src="https://img.shields.io/badge/%E2%96%B6_Watch_demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
-<a href="#-install-on-your-jira-site"><img alt="Try Archon-Deciso" src="https://img.shields.io/badge/Try_Archon--Deciso-1868DB?style=for-the-badge&logo=atlassian&logoColor=white"></a>
+<a href="#-try-archon-deciso"><img alt="Try Archon-Deciso" src="https://img.shields.io/badge/Try_Archon--Deciso-1868DB?style=for-the-badge&logo=atlassian&logoColor=white"></a>
 <a href="https://github.com/Deep455-16/Archon-Deciso"><img alt="Source code" src="https://img.shields.io/badge/Source_code-181717?style=for-the-badge&logo=github&logoColor=white"></a>
 <img alt="Codegeist 2026" src="https://img.shields.io/badge/Atlassian-Codegeist_2026-6554C0?style=for-the-badge">
 
@@ -21,13 +21,40 @@ Engineering decision intelligence for Jira, built on Atlassian Forge for **Codeg
 <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square">
 <img alt="Tests" src="https://img.shields.io/badge/tests-299_passing-2EA44F?style=flat-square">
 
-[Screenshots](#%EF%B8%8F-screenshots) • [Problem](#-the-problem) • [Solution](#-the-solution) • [Features](#-features) • [Architecture](#%EF%B8%8F-architecture) • [Engine](#-inside-the-engine) • [Governance](#%EF%B8%8F-governance-model) • [Install](#-install-on-your-jira-site) • [Status](#-status)
+[Try it](#-try-archon-deciso) • [Screenshots](#%EF%B8%8F-screenshots) • [Problem](#-the-problem) • [Solution](#-the-solution) • [Features](#-features) • [Architecture](#%EF%B8%8F-architecture) • [Engine](#-inside-the-engine) • [Governance](#%EF%B8%8F-governance-model) • [Install](#-install-on-your-jira-site) • [Status](#-status)
 
 </div>
 
 ---
 
 > **Access.** Archon-Deciso runs *inside* Jira Cloud, so there is no standalone web demo to open. To use it you install it on a Jira site where you are an admin (steps [below](#-install-on-your-jira-site)). Watch the demo video above to see it without installing.
+
+## 🚀 Try Archon-Deciso
+
+Two ways to try it, both inside Atlassian Jira.
+
+### ⭐ 1. Install Archon-Deciso
+
+<a href="https://tinyurl.com/yc76k7mw"><img alt="Install Archon-Deciso" src="https://img.shields.io/badge/Install_Archon--Deciso-1868DB?style=for-the-badge&logo=atlassian&logoColor=white"></a>
+
+Install Archon-Deciso on your own Atlassian Jira site and experience its decision intelligence and governance capabilities.
+
+**Install link:** [https://tinyurl.com/yc76k7mw](https://tinyurl.com/yc76k7mw)
+
+Once installed, choose **Apps → Archon-Deciso** in Jira and follow [Try the demo scenario](#try-the-demo-scenario). To build and deploy your own copy from source instead, see [Install on your Jira site](#-install-on-your-jira-site).
+
+### 2. Open Live Demo
+
+<a href="https://one-atlas-sqpm.atlassian.net/jira/apps/54957888-22bd-49c0-aa68-194f7eb8ed9e/9290c759-4064-4b28-a525-2c27dde31906"><img alt="Open Live Demo" src="https://img.shields.io/badge/Open_Live_Demo-0B1B3D?style=for-the-badge&logo=jira&logoColor=white"></a>
+
+Explore the deployed Archon-Deciso development instance directly within Jira.
+
+| Link | URL |
+|---|---|
+| **Full Jira URL** | [https://one-atlas-sqpm.atlassian.net/jira/apps/54957888-22bd-49c0-aa68-194f7eb8ed9e/9290c759-4064-4b28-a525-2c27dde31906](https://one-atlas-sqpm.atlassian.net/jira/apps/54957888-22bd-49c0-aa68-194f7eb8ed9e/9290c759-4064-4b28-a525-2c27dde31906) |
+| **Short link (alternative)** | [https://tinyurl.com/5n8kw8za](https://tinyurl.com/5n8kw8za) |
+
+> **Access requirements.** The live demo is a development instance that runs inside Jira. It is not a public standalone website. Atlassian authentication and appropriate Jira site and app permissions are required to open it.
 
 ## 📋 Product overview
 
@@ -303,7 +330,7 @@ Illustrative scenarios, not customer stories.
 
 ## 🚀 Install on your Jira site
 
-There is currently no one-click public install link. You build and install your own copy:
+To install without building anything, use the install link in [Try Archon-Deciso](#-try-archon-deciso). To build and install your own copy from source instead:
 
 ### Requirements
 
