@@ -19,7 +19,7 @@ Engineering decision intelligence for Jira, built on Atlassian Forge for **Codeg
 <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white">
 <img alt="React" src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB">
 <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square">
-<img alt="Tests" src="https://img.shields.io/badge/tests-299_passing-2EA44F?style=flat-square">
+<img alt="Tests" src="https://img.shields.io/badge/tests-323_passing-2EA44F?style=flat-square">
 
 [Try it](#-try-archon-deciso) • [Screenshots](#%EF%B8%8F-screenshots) • [Problem](#-the-problem) • [Solution](#-the-solution) • [Features](#-features) • [Architecture](#%EF%B8%8F-architecture) • [Engine](#-inside-the-engine) • [Governance](#%EF%B8%8F-governance-model) • [Install](#-install-on-your-jira-site) • [Status](#-status)
 
@@ -425,14 +425,14 @@ npm run typecheck
 npm run build
 ```
 
-Last run on 18 Dec 2026, in a clean checkout with Node 24:
+Last run on 23 Dec 2026:
 
 | Package | Tests |
 |---|---|
-| Engine | 176 passing |
-| Jira app | 117 passing |
+| Engine | 182 passing |
+| Jira app | 135 passing |
 | Bitbucket app | 6 passing |
-| **Total** | **299 passing**, typecheck clean, both UIs build |
+| **Total** | **323 passing** |
 
 Automated tests use mocked Atlassian APIs. They do not replace end-to-end checks on a live Atlassian site. Re-run `npm test` yourself to confirm the current numbers.
 
