@@ -212,8 +212,8 @@ The full list of controls and known limits is in [SECURITY.md](SECURITY.md). The
 
 | Workspace | Tests |
 |---|--:|
-| `packages/engine` | 176 |
-| `apps/jira` | 133 |
+| `packages/engine` | 182 |
+| `apps/jira` | 135 |
 | `apps/bitbucket` | 6 |
 
 Run `npm test`, `npm run typecheck`, `npm run lint` and `npm run build`. Automated tests do not replace checks on a live Atlassian site.
